@@ -455,6 +455,114 @@ def test_queued_profile_is_processing_instead_of_excluded(
     assert "0 location conflicts" not in content
 
 
+def test_optional_classification_notes_do_not_block_batch_and_return_to_intake(
+    client, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    user, organization, batch = make_batch()
+    item, document, text = accept_item(
+        batch=batch,
+        user=user,
+        filename="optional.docx",
+        name="Optional Candidate",
+        email="optional@example.test",
+    )
+    profile = create_profile(
+        item=item,
+        document=document,
+        text=text,
+        user=user,
+        ambiguities=(
+            "role_family is other based on 'Customer Service and Retail Associate'",
+            "seniority not stated",
+        ),
+    )
+    review = review_intake_profiles(batch=batch, user=user)
+    assert len(review.eligible_rows) == 1
+    client.force_login(user)
+    url = reverse(
+        "candidates:candidate-profile-detail",
+        args=[organization.slug, item.candidate_id, profile.pk],
+    )
+    intake = reverse(
+        "candidates:candidate-intake-detail", args=[organization.slug, batch.pk]
+    )
+    response = client.get(url)
+    assert response.context["return_to"] == intake
+    assert "Back to intake" in response.content.decode()
+    assert "Profile ready to confirm" in response.content.decode()
+    assert "Extraction questions" not in response.content.decode()
+    assert "Optional classification notes" in response.content.decode()
+    confirm = reverse(
+        "candidates:candidate-profile-confirm",
+        args=[organization.slug, item.candidate_id, profile.pk],
+    )
+    assert client.post(confirm, {"return_to": intake}).url == intake
+    profile.refresh_from_db()
+    assert profile.status == CandidateProfile.Status.CONFIRMED
+    assert "Back to intake" in client.get(url).content.decode()
+
+
+def test_real_ambiguity_is_not_hidden_by_optional_classification_note(
+    settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    user, _, batch = make_batch()
+    item, document, text = accept_item(
+        batch=batch,
+        user=user,
+        filename="review.docx",
+        name="Review Candidate",
+        email="review@example.test",
+    )
+    create_profile(
+        item=item,
+        document=document,
+        text=text,
+        user=user,
+        ambiguities=("seniority not stated", "Employment dates require review."),
+    )
+    assert len(review_intake_profiles(batch=batch, user=user).needs_review_rows) == 1
+
+
+def test_failed_intake_rows_have_individual_retry_and_job_links(
+    client, settings, tmp_path
+):
+    from operations.models import BackgroundTask
+
+    settings.MEDIA_ROOT = tmp_path
+    user, organization, batch = make_batch()
+    item, document, _ = accept_item(
+        batch=batch,
+        user=user,
+        filename="failed.docx",
+        name="Failed Candidate",
+        email="failed@example.test",
+    )
+    job = queue_candidate_profile_documents(
+        organization=organization, user=user, document_ids=[document.pk]
+    ).job
+    task = job.tasks.get()
+    BackgroundTask.objects.filter(pk=task.pk).update(
+        status="skipped", failure_code="profile_evidence:fact:skill:6"
+    )
+    client.force_login(user)
+    response = client.get(
+        reverse(
+            "candidates:candidate-intake-detail", args=[organization.slug, batch.pk]
+        )
+    )
+    content = response.content.decode()
+    assert "Retry extraction for Failed Candidate" in content
+    assert "Download original CV" in content
+    assert "View extraction job" in content
+    assert (
+        reverse("operations:task-retry", args=[organization.slug, job.pk, task.pk])
+        in content
+    )
+    assert "Finished: 1 of 1" in content
+
+
 def test_batch_profile_confirmation_excludes_candidate_profile_conflict(
     client, settings, tmp_path
 ) -> None:

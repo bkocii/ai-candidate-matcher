@@ -15,6 +15,7 @@
         </div>
     </div>
     <div class="button-row vacancy-heading-actions">
+        <a class="secondary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ vacancy.pk }}&amp;scope=pending">Review candidates</a>
         <a class="secondary-button" href="{% url 'vacancies:vacancy-list' organization.slug %}">All vacancies</a>
         {% if vacancy.status == "open" and current_requirements %}
             <a class="primary-button button-link" href="{% url 'candidates:vacancy-candidate-intake-create' organization.slug vacancy.pk %}">Add CVs</a>

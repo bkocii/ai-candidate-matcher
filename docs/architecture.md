@@ -1241,3 +1241,40 @@ is no embedding search or unrestricted fuzzy role matching. Matching policy v6
 preserves hard-filter precedence and the existing skill score, then uses role
 and seniority status only as stable equal-score tie-breakers. These values are
 included in input-signature v3 so changed evidence makes historical runs stale.
+
+
+### Explicit CEFR language eligibility — MT-058
+
+Existing LANGUAGE rules retain recruiter wording as their expected value. A
+conservative parser recognizes an explicit language and minimum CEFR level at
+evaluation time, without rewriting confirmed requirements. Confirmed profile
+language names must match; an explicit, unambiguous candidate proficiency is
+compared using A1/A2/B1/B2/C1/C2 ordering. A stated lower level fails the rule.
+Vague, absent or conflicting levels and unsupported combined requirements remain
+unknown. No CEFR level is inferred from fluent/native/working knowledge.
+Non-CEFR rules retain their existing comparison path. Shortlist algorithm v8
+invalidates earlier runs through the existing staleness boundary.
+
+MT-058 also adds controlled Hotel reception aliases for explicit hotel
+front-desk/reception experience wording. Runtime canonicalization applies to
+legacy saved records; the existing unique-requirement boundary removes duplicate
+weights while preserving source wording. Generic reception and other customer-
+service domains are not treated as hotel experience. Algorithm v8 covers both
+policy changes.
+
+
+### Vacancy-scoped reviews and live job presentation — MT-059
+
+The same assessment review queue accepts an optional authorized vacancy. Both
+assessment querysets and draft-profile exceptions are filtered before deriving
+counts and priorities. HTTP filters resolve only within the visible tenant's
+non-deleted vacancies. Navbar Reviews is the organization-wide entry; vacancy,
+assessment and match-run job links provide explicit vacancy context. Next-review
+navigation after a decision uses that vacancy scope.
+
+Job detail presents existing durable task states and reloads while work is
+queued/running. A terminal job stops polling. The refresh loop pauses for hidden
+tabs/expanded details/text selection and cancels on form submission. It never
+starts processing, calls AI, edits a decision or changes the durable worker
+architecture. Match-run scope is resolved through tenant-scoped querysets before
+rendering vacancy/review links.

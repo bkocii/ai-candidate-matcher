@@ -16,6 +16,17 @@ class CanonicalSkill:
 # text. Adding an alias changes deterministic matching policy and requires tests
 # plus an algorithm-version bump.
 _CONTROLLED_SKILL_ALIASES: dict[str, tuple[str, ...]] = {
+    "Hotel reception": (
+        "Hotel reception experience",
+        "Hotel front desk",
+        "Hotel front-desk",
+        "Hotel frontdesk",
+        "Hotel front desk experience",
+        "Hotel front-desk experience",
+        "Hotel frontdesk experience",
+        "Hotel receptionist",
+        "Hotel receptionist experience",
+    ),
     "Python": (
         "Professional Python development experience",
         "Python developer",

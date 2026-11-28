@@ -1657,3 +1657,194 @@ Verification: full `uv run python scripts/check.py` passed with 684 tests, Djang
   wrapped skills. Repeat at phone width and expand each secondary section.
 
 Verification: `uv run python scripts/check.py` passed with 684 tests and all system, deployment, static, migration-drift, Ruff and dependency checks. Screenshot reviewed; browser acceptance of the revised layout remains pending.
+
+
+### MT-056 — Intake extraction recovery, progress and return navigation
+
+- **Date:** 2026-11-27
+- **Status:** Implemented; browser confirmation of installed patch pending
+- **Browser evidence:** Intake 42 / job 41 showed Arta and Ilir each at three
+  attempts, not a single-candidate retry. Both failed skill item 6 grounding.
+  Besnik was confirmed but optional role/seniority notes still appeared as
+  attention warnings. Intake rows lacked direct exception actions, and profile
+  review did not retain intake navigation. No live state or AI calls changed
+  during inspection; browser left on the intake.
+- Individual failed rows now expose original-CV download, job details and a named
+  per-task retry. The bulk action explicitly says Retry all failed extractions
+  with its count. Task retry is POST-only, tenant/job scoped and never requeues
+  successful/running tasks. Aggregate job exception counts are recalculated,
+  preserving sibling failures after an individual retry.
+- Progress shows queued/running/finished counts and the candidate, attempt and
+  running start time. It reports actual task states, not invented AI percentages
+  or internal sub-stages. Existing bounded refresh behavior remains.
+- Recognized single-topic role-family/seniority notes are retained as optional
+  classification notes, excluded from batch-review blockers and primary warning
+  banners. Real ambiguities/conflicts remain actionable. Missing unsupported
+  role/seniority classifications become unknown instead of blocking extraction.
+- After the sole automatic evidence-repair attempt, when ALL remaining grounding
+  issues concern skills and at least one verified skill remains, only the
+  unverified skills are omitted. The complete remaining profile must pass the
+  unchanged evidence validator. A count-only warning marks the partial draft
+  for individual review; it is never batch-ready or auto-confirmed. Other fact
+  failures, all-invalid skills, and ambiguity capacity exhaustion still fail.
+  No rejected skill wording, quotes, prompts or provider payloads are persisted.
+- Profile detail infers the originating same-tenant intake from the exact CV.
+  Intake links include a return target; confirmation returns there and confirmed
+  profiles retain Back to intake. Vacancy-originated return paths still work.
+- No migration, dependency/toolkit upgrade, automatic decision or outreach.
+
+#### Manual retest
+
+1. Restart web and worker and hard refresh Intake 42. Each failed row should have
+   its own Retry extraction for [name], original CV and job links. Retry one:
+   only that task queues and the other exception remains visible. Retry all:
+   all remaining failures queue; successful profiles are reused.
+2. Watch queued/running/finished counts and named rows. A completed task is not
+   necessarily a successful profile; its final warning/status explains that.
+3. Retry unchanged Arta/Ilir CVs. If corrected skills still fail individually,
+   expect a verified partial draft with an omitted-skills review warning. If
+   other facts fail, expect a specific extraction failure instead.
+4. Role/seniority-only notes should not remove a draft from ready profiles.
+   Employment-date, omitted-skill or conflicting-location issues still need
+   individual review. Check optional classification notes on full profile.
+5. Open a profile from intake, confirm after reviewing, and verify intake return.
+   Open an already-confirmed profile directly: Back to intake remains available.
+
+Verification: 78 focused checks passed. Full `uv run python scripts/check.py` passed with 690 tests, Django/deployment/static checks, migration drift, Ruff lint/format and dependency compatibility. Browser inspection verified the reported pre-patch behavior; installed-patch browser retest remains pending. No live AI request ran.
+
+
+### MT-057 — Open the inline correction editor and clarify profile review
+
+- **Date:** 2026-11-27
+- **Status:** Implemented; browser acceptance of installed patch pending
+- Browser inspection of Ilir profile 71 confirmed a saved draft containing six
+  supported skills and a review note about two omitted unverified skills. This
+  is not candidate rejection. Intake showed three other ready profiles and one
+  confirmed profile. Ilir remains outside the shortlist because his profile is
+  not confirmed, not because a rejection decision was made.
+- Correct details changed the URL fragment and scrolled to #correct-profile,
+  but the details element stayed closed. Manually expanding its summary exposed
+  the working form. The browser was left with that editor open and the second
+  tab returned to Intake 42. No records, confirmations or AI calls changed.
+- A dedicated static script now opens the inline editor, scrolls it into view
+  and focuses its first field on link activation, repeated same-fragment clicks,
+  direct fragment loads and history/hash navigation. It preserves the query
+  string and return-to-intake field.
+- Wording now says Review extracted information / Extraction notes, and intake
+  says Profile saved before asking for review. The profile page explicitly
+  distinguishes confirming recorded facts from vacancy eligibility/hiring.
+- Missing certifications or employment preferences are informational, unless
+  the vacancy genuinely requires them. Ilir's remote-only/no evening/weekend
+  availability is a substantive mismatch with this on-site shift vacancy, but
+  its current executable rules contain only an English language requirement.
+  Location and shifts are notes-only; they are not claimed as enforced. See
+  the separately recorded future-backlog finding for requirement conversion.
+- No migration or change to candidate eligibility, confirmation or evidence rules.
+
+#### Manual retest
+
+- Open the ordinary profile URL, select Correct details and verify that the
+  fields appear with the first field focused. Close the editor and repeat: the
+  same fragment must still reopen it. Open/reload the URL ending #correct-profile
+  and verify that the form opens automatically.
+- Verify Back to intake remains visible; after reviewing correct facts, manual
+  confirmation should preserve the intake return path. No change is needed to
+  a fact that is already correctly supported by the CV.
+
+Verification: all 690 tests passed along with Django/deployment/static and migration checks. The quality script then found one long UI-message line; after splitting that literal without changing its value, repository-wide lint/format and dependency checks passed. Node smoke checks executed the actual editor script for initial fragment loads, ordinary/repeated clicks and hash/history navigation. The live pre-patch bug was reproduced in the connected browser; installed-patch browser confirmation remains pending.
+
+
+### MT-058 — CEFR minimums and hotel reception scoring
+
+- **Date:** 2026-11-27
+- **Status:** Implemented; installed-patch browser retest pending
+- **Problem:** Language eligibility used exact text equality. A saved requirement
+  English at B2 level or higher could not match a confirmed English C1 fact.
+- The evaluator now parses supported explicit language/minimum-level wording,
+  matches the language name, then compares A1 < A2 < B1 < B2 < C1 < C2.
+  B2, C1 and C2 pass a B2 minimum; a stated A1/A2/B1 fails that rule.
+- Missing language, vague proficiency (including working knowledge/fluent),
+  multiple conflicting levels and unsupported combined requirements remain
+  unknown for recruiter review. German C1 cannot satisfy English B2.
+- Existing free-text language rules and confirmed profiles are evaluated without
+  rewriting immutable history or making AI requests. Non-CEFR rules retain their
+  existing exact-match behavior. Evidence and actual/minimum levels remain
+  inspectable. Only confirmed profiles supply matching facts.
+- Shortlist algorithm v8 marks older runs stale so Update shortlist applies the
+  corrected eligibility policy. No migration, new AI call or candidate rejection
+  decision is introduced. Other eligibility requirements still apply.
+
+#### Manual retest
+
+1. Apply the patch, restart web and worker, and refresh the vacancy. Confirm the
+   relevant profiles if still drafts. Use Update shortlist for the old run.
+2. Inspect the eligibility report: confirmed English C1/C2 and B2 should pass
+   the English B2 minimum; A2 should fail. Working knowledge should need review.
+3. Verify expected wording and CV evidence stay visible. A language pass does
+   not override other missing/failed rules or an unconfirmed profile.
+
+
+The same manual review found a scoring mismatch between saved hotel reception
+experience / hotel front-desk experience requirements and Hotel reception CV
+skills. Controlled hotel-specific aliases now resolve these labels to one skill
+identity at creation and comparison time. Existing saved requirement records are
+not rewritten. Duplicate synonym requirements contribute one weight; original
+source wording/evidence remain inspectable. Generic Reception, Front desk,
+medical reception and retail customer service remain distinct. No years of
+experience or hospitality skill is inferred from unrelated customer service.
+Algorithm v8 covers this correction together with the CEFR fix.
+
+Additional manual check: after Update shortlist, inspect score evidence. A saved
+Hotel reception skill should match the hotel reception/front-desk requirement.
+Synonymous requirements should not contribute duplicate score rows. Nice-to-have
+skills and other eligibility rules retain their own contributions.
+
+Final combined verification: full `uv run python scripts/check.py` passed with 720 tests and all system/deployment/static, migration-drift, Ruff and dependency checks. Focused suites covered CEFR thresholds, scoring, staleness and canonical skills; dedicated cases verified both newly normalized and legacy saved hotel requirement rows without rewriting the legacy rows. No live AI request or recruitment record change ran. Installed-patch browser acceptance remains pending.
+
+
+### MT-059 — Live job progress and vacancy-scoped candidate reviews
+
+- **Date:** 2026-11-28
+- **Status:** Implemented; installed-patch browser retest pending
+- **Approved user direction:** Keep Reviews in the navbar as an organization
+  queue with a vacancy filter; expose the same filtered queue from vacancy and
+  assessment-job pages. Show ongoing assessment work with automatic job refresh.
+- Job detail now refreshes at four-second intervals while actual work remains
+  queued/running. It shows finished/total counts and per-candidate running text
+  with start time; running assessments no longer say Waiting for worker.
+  Terminal pages stop refreshing. Hidden tabs, text selection and open details
+  postpone refresh, and form submission cancels the timer. This performs only
+  authenticated status reads, not AI requests or processing in the web server.
+- Assessment job scope resolves its same-organization match run/vacancy. Back to
+  vacancy and Review candidates links lead to that vacancy; review can start on
+  completed candidates while other tasks continue. Profile-job intake links
+  remain available.
+- Reviews accepts a validated vacancy query parameter. Counts, assessments and
+  related draft-profile exceptions are scoped together before queue construction.
+  Scope tabs and pagination retain the selection, and the dropdown offers only
+  non-deleted vacancies in the current organization, with client labels.
+  Invalid, deleted or cross-tenant filter IDs return 404. Navbar Reviews remains
+  unfiltered by default.
+- Vacancy and assessment-job Review candidates links open the vacancy's pending
+  decisions. Assessment detail returns to that vacancy queue. Saving a decision
+  advances only to a current pending candidate from the same vacancy, then
+  returns to the vacancy when finished; it cannot jump to another vacancy.
+- One shared review service provides these views; no duplicate review records,
+  assessment reruns, automatic decisions or outreach are introduced. No migration.
+
+#### Manual retest
+
+1. Queue whole-shortlist assessment with the worker running. Keep job detail
+   open: expect changing queued/running/finished counts, named active candidates
+   and elapsed time. After completion, automatic refresh stops. Retry remains
+   explicit and successful results remain reusable.
+2. Open Review candidates from the job and vacancy: each must select only that
+   vacancy. Switch Exceptions / Decision pending / Completed and change pages;
+   the vacancy filter must remain selected.
+3. Open navbar Reviews, select another vacancy, then All vacancies. Counts and
+   profile exceptions should follow the filter. Check two different vacancies
+   and a narrow screen.
+4. Save a decision while another vacancy has pending work. The next candidate
+   must be from the original vacancy; its review queue backlink stays scoped.
+
+Verification: full `uv run python scripts/check.py` passed with 723 tests and all system/deployment/static, migration-drift, Ruff and dependency checks. JavaScript smoke checks covered refresh, terminal states, hidden tabs, selected text and form submission. Installed-patch browser acceptance remains pending. No migration is required.

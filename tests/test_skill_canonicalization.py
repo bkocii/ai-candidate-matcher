@@ -30,6 +30,82 @@ from vacancies.services import confirm_requirements_draft
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Hotel reception experience",
+        "Hotel front-desk experience",
+        "Hotel front desk experience",
+        "Hotel receptionist",
+    ],
+)
+def test_hotel_reception_wording_has_one_canonical_identity(label):
+    assert canonicalize_skill(label) == canonicalize_skill("Hotel reception")
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Medical reception",
+        "Retail customer service",
+        "Reception",
+        "Front desk",
+    ],
+)
+def test_other_reception_work_is_not_automatically_hotel_experience(label):
+    assert canonicalize_skill(label).key != canonicalize_skill("Hotel reception").key
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_hotel_reception_synonyms_match_without_duplicate_score_weight(legacy):
+    user, organization = make_workspace()
+    requirements = make_requirements(
+        organization=organization,
+        user=user,
+        must_have=["hotel reception experience", "hotel front-desk experience"],
+    )
+    if legacy:
+        for position, label in enumerate(requirements.must_have_skills, start=1):
+            skill = Skill.objects.create(
+                organization=organization, name=label, created_by=user
+            )
+            RequirementSkill.objects.create(
+                requirements=requirements,
+                skill=skill,
+                source_label=label,
+                importance=RequirementSkill.Importance.MUST_HAVE,
+                position=position,
+            )
+        VacancyRequirements.objects.filter(pk=requirements.pk).update(
+            status=VacancyRequirements.Status.CONFIRMED,
+            confirmed_by=user,
+            confirmed_at=timezone.now(),
+        )
+        requirements.refresh_from_db()
+    else:
+        sync_requirement_skills(requirements=requirements, user=user)
+        confirm_requirements_draft(requirements=requirements, user=user)
+    candidate = Candidate.objects.create(
+        organization=organization,
+        full_name="Hotel Reception Candidate",
+        created_by=user,
+    )
+    assign_candidate_skill(
+        candidate=candidate,
+        user=user,
+        label="Hotel reception",
+        evidence="Hotel reception; reservations; check-in and check-out.",
+    )
+
+    run = generate_shortlist(requirements=requirements, user=user)
+
+    entry = run.entries.get(candidate=candidate)
+    assert entry.score == Decimal("100.00")
+    assert len(entry.score_breakdown) == 1
+    if legacy:
+        assert requirements.skill_records.count() == 2
+
+
 def make_workspace() -> tuple[User, Organization]:
     user = User.objects.create_user(username="canonical-recruiter")
     organization = Organization.objects.create(
@@ -250,7 +326,7 @@ def test_existing_saved_aliases_match_for_hard_filter_and_shortlist() -> None:
     )
     assert entry.score_breakdown[0]["candidate_label"] == "Python"
     assert run.algorithm_version == ALGORITHM_VERSION
-    assert ALGORITHM_VERSION == "deterministic_skill_relevance.v7"
+    assert ALGORITHM_VERSION == "deterministic_skill_relevance.v8"
 
 
 def test_existing_pytest_skill_matches_automated_testing_with_source_evidence() -> None:
@@ -289,7 +365,7 @@ def test_existing_pytest_skill_matches_automated_testing_with_source_evidence() 
         entry.score_breakdown[0]["evidence"]
         == "Built automated test suites with pytest."
     )
-    assert run.algorithm_version == "deterministic_skill_relevance.v7"
+    assert run.algorithm_version == "deterministic_skill_relevance.v8"
 
 
 @pytest.mark.parametrize("unsafe_label", ["manual testing", "test management"])

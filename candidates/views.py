@@ -21,6 +21,7 @@ from candidates.ai_extraction import (
     confirm_candidate_profile,
     extract_candidate_profile,
 )
+from candidates.classification_notes import classification_notes, review_ambiguities
 from candidates.corrections import (
     create_corrected_profile_version,
     update_candidate_record,
@@ -270,6 +271,9 @@ def candidate_detail(request, organization_slug: str, candidate_id: int):
             "organization": organization,
             "candidate": candidate,
             "latest_profile": latest_profile,
+            "profile_review_ambiguities": review_ambiguities(latest_profile)
+            if latest_profile
+            else (),
             "latest_document": latest_document,
             "profile_conflicts": profile_conflicts,
             **_candidate_navigation(request, organization, candidate),
@@ -467,6 +471,25 @@ def _profile_detail_context(
     correction_open=False,
     return_to="",
 ):
+    origin_item = (
+        CandidateIntakeItem.objects.for_organization(organization)
+        .filter(
+            candidate=candidate,
+            accepted_document=profile.source_document,
+            status=CandidateIntakeItem.Status.CREATED,
+        )
+        .order_by("-batch_id", "-id")
+        .first()
+    )
+    intake_url = (
+        reverse(
+            "candidates:candidate-intake-detail",
+            args=[organization.slug, origin_item.batch_id],
+        )
+        if origin_item
+        else ""
+    )
+    return_to = return_to or intake_url
     missing_facts = []
     if not profile.relevant_experience_summary:
         missing_facts.append("Relevant experience summary")
@@ -491,6 +514,9 @@ def _profile_detail_context(
         "organization": organization,
         "candidate": candidate,
         "profile": profile,
+        "profile_review_ambiguities": review_ambiguities(profile),
+        "profile_classification_notes": classification_notes(profile),
+        "return_is_intake": bool(intake_url and return_to == intake_url),
         "profile_versions": candidate.profile_versions.select_related(
             "source_document", "created_by"
         ),

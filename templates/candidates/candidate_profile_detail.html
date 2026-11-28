@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Check profile | {{ candidate.full_name }}{% endblock %}
 
@@ -9,18 +10,18 @@
         <h1 id="profile-title">{{ candidate.full_name }}</h1>
         <p class="lede">{{ profile.source_document.original_filename }} · <span class="status-pill status-{{ profile.status }}">{{ profile.get_status_display }}</span></p>
     </div>
-    <div class="button-row">{% if return_to %}<a class="secondary-button" href="{{ return_to }}">Back to vacancy</a>{% endif %}<a class="secondary-button" href="{% url 'candidates:candidate-detail' organization.slug candidate.pk %}">Candidate details</a></div>
+    <div class="button-row">{% if return_to %}<a class="secondary-button" href="{{ return_to }}">{% if return_is_intake %}Back to intake{% else %}Back to vacancy{% endif %}</a>{% endif %}<a class="secondary-button" href="{% url 'candidates:candidate-detail' organization.slug candidate.pk %}">Candidate details</a></div>
 </section>
 
 {% if profile.status == "draft" %}
 <section class="review-callout profile-review-primary" aria-labelledby="profile-review-title">
     <div>
         <p class="eyebrow">Check before matching</p>
-        <h2 id="profile-review-title">{% if profile_conflicts or profile.ambiguities %}This profile needs attention{% else %}Profile ready to confirm{% endif %}</h2>
-        <p>{% if profile_conflicts %}Resolve the conflicting candidate detail below.{% elif profile.ambiguities %}Review the {{ profile.ambiguities|length }} extraction question{{ profile.ambiguities|length|pluralize }} below.{% else %}The extracted facts have grounded CV evidence. Confirm to make them available for matching.{% endif %}</p>
+        <h2 id="profile-review-title">{% if profile_conflicts or profile_review_ambiguities %}Review extracted information{% else %}Profile ready to confirm{% endif %}</h2>
+        <p>{% if profile_conflicts %}Resolve the conflicting candidate detail below.{% elif profile_review_ambiguities %}Review the {{ profile_review_ambiguities|length }} extraction note{{ profile_review_ambiguities|length|pluralize }} below.{% else %}The extracted facts have grounded CV evidence. Confirm to make them available for matching.{% endif %}</p>
     </div>
     <div class="button-row">
-        {% if not profile_conflicts %}<form method="post" action="{% url 'candidates:candidate-profile-confirm' organization.slug candidate.pk profile.pk %}">{% csrf_token %}{% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}<button class="primary-button" type="submit">{% if return_to %}Confirm and return to vacancy{% else %}Confirm profile{% endif %}</button></form>{% endif %}
+        {% if not profile_conflicts %}<form method="post" action="{% url 'candidates:candidate-profile-confirm' organization.slug candidate.pk profile.pk %}">{% csrf_token %}{% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}<button class="primary-button" type="submit">{% if return_to %}Confirm and return to {% if return_is_intake %}intake{% else %}vacancy{% endif %}{% else %}Confirm profile{% endif %}</button></form>{% endif %}
         <a class="secondary-button" href="#correct-profile">Correct details</a>
     </div>
 </section>
@@ -37,10 +38,10 @@
 </section>
 {% endif %}
 
-{% if profile.ambiguities %}
+{% if profile_review_ambiguities %}
 <section class="detail-panel profile-ambiguity-panel profile-exception-panel" aria-labelledby="profile-ambiguities-title">
-    <p class="eyebrow">Needs attention</p><h2 id="profile-ambiguities-title">Extraction questions</h2>
-    <ul>{% for ambiguity in profile.ambiguities %}<li>{{ ambiguity }}</li>{% endfor %}</ul>
+    <p class="eyebrow">Needs attention</p><h2 id="profile-ambiguities-title">Extraction notes</h2>
+    <ul>{% for ambiguity in profile_review_ambiguities %}<li>{{ ambiguity }}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 
@@ -56,6 +57,7 @@
     {% if profile_missing_facts %}<details class="profile-missing-details"><summary>Not stated in CV · {{ profile_missing_facts|length }}</summary><ul class="profile-missing-list">{% for fact in profile_missing_facts %}<li>{{ fact }}</li>{% endfor %}</ul></details>{% endif %}
 </section>
 
+{% if profile_classification_notes %}<details class="profile-evidence-section"><summary>Optional classification notes</summary><div class="profile-evidence-content"><p>Some role or seniority details were not stated or could not be classified. These optional details do not prevent profile confirmation.</p><p>Role: {{ profile.get_role_family_display }} · Seniority: {{ profile.get_seniority_display }}</p></div></details>{% endif %}
 <div class="profile-evidence-sections" aria-label="CV evidence and background">
     <details class="profile-evidence-section">
         <summary><span>Skills and source evidence</span><small>{{ profile.skills|length }} extracted</small></summary>
@@ -111,5 +113,8 @@
 
 <details class="profile-evidence-section profile-history-section"><summary><span>Profile history and AI retry</span><small>{{ profile_versions|length }} version{{ profile_versions|length|pluralize }}</small></summary><div class="profile-evidence-content"><div class="button-row"><form method="post" action="{% url 'candidates:candidate-profile-extract' organization.slug candidate.pk profile.source_document.pk %}">{% csrf_token %}<button class="secondary-button" type="submit">Re-extract from CV</button></form></div><p class="section-note">Re-extraction runs AI again and creates another reviewable draft.</p><div class="table-wrap"><table><thead><tr><th>Version</th><th>Status</th><th>Created by</th><th>Created</th></tr></thead><tbody>{% for version in profile_versions %}<tr><th><a href="{% url 'candidates:candidate-profile-detail' organization.slug candidate.pk version.pk %}">v{{ version.version }}</a></th><td><span class="status-pill status-{{ version.status }}">{{ version.get_status_display }}</span></td><td>{{ version.created_by.username|default:"System" }}</td><td>{{ version.created_at|date:"Y-m-d H:i" }}</td></tr>{% endfor %}</tbody></table></div></div></details>
 
+<p class="section-note">Confirming this profile validates the recorded facts. Vacancy eligibility and the hiring decision are separate.</p>
 <p class="section-note profile-private-note">The source CV text, contact details, prompt, and raw provider response are not displayed on this page.</p>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/profile-correction.js' %}" defer></script>{% endblock %}

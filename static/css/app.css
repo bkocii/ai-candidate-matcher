@@ -5141,3 +5141,51 @@ tbody tr:last-child td {
         grid-template-columns: 1fr;
     }
 }
+
+/* Keep extraction details and actions together in each intake row. */
+.intake-profile-content {
+    flex: 1;
+    min-width: 0;
+    max-width: 680px;
+    display: grid;
+    gap: 12px;
+}
+
+.intake-profile-content .intake-profile-preview {
+    width: 100%;
+}
+
+.intake-profile-content .button-row {
+    flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+    .intake-profile-result {
+        flex-direction: column;
+    }
+
+    .intake-profile-content {
+        width: 100%;
+    }
+}
+
+.review-vacancy-filter {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.review-vacancy-filter .field {
+    flex: 1;
+    max-width: 620px;
+    min-width: 0;
+    margin: 0;
+}
+
+@media (max-width: 640px) {
+    .review-vacancy-filter {
+        align-items: stretch;
+        flex-direction: column;
+    }
+}

@@ -38,7 +38,7 @@
     {% if latest_profile %}        <a class="primary-button button-link" href="{% url 'candidates:candidate-profile-detail' organization.slug candidate.pk latest_profile.pk %}{% if profile_return_to %}?return_to={{ profile_return_to|urlencode }}{% endif %}">{% if latest_profile.status == "draft" %}Review and confirm profile{% else %}View profile{% endif %}</a>{% endif %}
     </header>
     {% if latest_profile %}
-        {% if latest_profile.ambiguities or profile_conflicts %}<div class="eligibility-warning" role="status"><strong>Needs attention</strong><ul>{% for conflict in profile_conflicts %}<li>{{ conflict.message }}</li>{% endfor %}{% for warning in latest_profile.ambiguities %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if profile_review_ambiguities or profile_conflicts %}<div class="eligibility-warning" role="status"><strong>Needs attention</strong><ul>{% for conflict in profile_conflicts %}<li>{{ conflict.message }}</li>{% endfor %}{% for warning in profile_review_ambiguities %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
         {% if latest_profile.relevant_experience_summary %}<h3>Relevant experience</h3><p>{{ latest_profile.relevant_experience_summary }}</p>{% endif %}
         <h3>Skills</h3><ul class="candidate-profile-skills">{% for skill in latest_profile.skills %}<li>{{ skill.name }}</li>{% empty %}<li>No supported skills recorded.</li>{% endfor %}</ul>
         <dl class="source-details candidate-profile-facts"><div><dt>Location</dt><dd>{{ latest_profile.location|default:"Not stated" }}</dd></div><div><dt>Availability</dt><dd>{{ latest_profile.availability|default:"Not stated" }}</dd></div></dl>

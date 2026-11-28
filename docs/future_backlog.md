@@ -34,3 +34,26 @@ remain the separately approved `CR-002` scope rather than a future-backlog item.
 - Production ATS replacement capabilities.
 
 No backlog item should be pulled into an active sprint merely because it appears easy.
+
+
+## Hospitality vacancy requirement conversion — observed 2026-11-27
+
+Status: CEFR comparison resolved by MT-058. Work-arrangement and alternative-
+requirement conversion remain recorded for separate scope.
+
+Browser inspection of Receptionist vacancy 50 found only one executable rule:
+Language = English at B2 level or higher. MT-058 now separates
+the language and explicit minimum CEFR level when evaluating existing rules. On-site Prishtina and rotating/weekend shifts
+remain notes-only, so their presence in the description does not enforce them.
+The vacancy also lists hotel reception experience and hotel front-desk experience
+as separate must-haves although the source offers these as alternatives.
+
+A later correction should represent genuine mandatory work arrangements safely
+and preserve alternatives
+without silently turning them into multiple mandatory requirements. Keep
+profile confirmation separate from vacancy eligibility and human decisions.
+
+MT-058 additionally resolves the observed hotel reception/front-desk synonym
+duplication through controlled canonical aliases and one scoring weight. Broader
+non-synonymous alternatives and executable work-arrangement requirements remain
+separate future work.

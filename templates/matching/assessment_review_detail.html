@@ -11,7 +11,7 @@
         <p class="lede">Assessment v{{ assessment.version }} · shortlist #{{ entry.rank }} · profile v{{ assessment.candidate_profile.version }} · requirements v{{ assessment.requirements.version }}</p>
     </div>
     <div class="button-row">
-        <a class="secondary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}">Back to review queue</a>
+        <a class="secondary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ assessment.requirements.vacancy_id }}&amp;scope=pending">Back to review queue</a>
         <a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug vacancy.pk %}">Open vacancy shortlist</a>
     </div>
 </section>
@@ -65,7 +65,7 @@
             {% elif outreach_eligibility.can_generate %}
                 {% include "matching/_email_generation_form.html" %}
             {% else %}
-                <a class="primary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}">Back to review queue</a>
+                <a class="primary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ assessment.requirements.vacancy_id }}&amp;scope=pending">Back to review queue</a>
             {% endif %}
         </div>
     </section>

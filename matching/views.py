@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -483,9 +484,22 @@ def assessment_review_queue(request, organization_slug: str):
         Organization.objects.visible_to(request.user),
         slug=organization_slug,
     )
+    vacancy = None
+    vacancy_id = request.GET.get("vacancy", "")
+    if vacancy_id:
+        try:
+            selected_id = int(vacancy_id)
+            if not 0 < selected_id < 2**63:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise Http404("Vacancy is unavailable.") from None
+        vacancy = get_object_or_404(
+            Vacancy.objects.for_organization(organization).active(), pk=selected_id
+        )
     queue = build_assessment_review_queue(
         organization=organization,
         user=request.user,
+        vacancy=vacancy,
     )
     scope = request.GET.get("scope", "exceptions")
     if scope not in REVIEW_QUEUE_SCOPES:
@@ -517,6 +531,11 @@ def assessment_review_queue(request, organization_slug: str):
             "scope": scope,
             "page": page,
             "profile_exceptions": profile_exceptions,
+            "selected_vacancy": vacancy,
+            "review_vacancies": Vacancy.objects.for_organization(organization)
+            .active()
+            .select_related("client_company")
+            .order_by("title", "id"),
         },
     )
 
@@ -689,6 +708,7 @@ def assessment_review_decide(
         queue = build_assessment_review_queue(
             organization=organization,
             user=request.user,
+            vacancy=assessment.requirements.vacancy,
         )
         next_item = next(
             (

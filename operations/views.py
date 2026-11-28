@@ -237,6 +237,18 @@ def job_detail(request, organization_slug: str, job_id: int):
     task_counts = Counter(task.status for task in tasks)
     job.queued_count = task_counts[BackgroundTask.Status.QUEUED]
     job.running_count = task_counts[BackgroundTask.Status.RUNNING]
+    job.finished_count = len(tasks) - job.queued_count - job.running_count
+    assessment_run = None
+    if (
+        job.workflow == BackgroundJob.Workflow.SHORTLIST_ASSESSMENT_BATCH
+        and job.scope_type == BackgroundJob.ScopeType.MATCH_RUN
+    ):
+        assessment_run = (
+            MatchRun.objects.for_organization(organization)
+            .select_related("requirements__vacancy")
+            .filter(pk=job.scope_id, requirements__vacancy__deleted_at__isnull=True)
+            .first()
+        )
     job.last_updated_at = max(
         [job.updated_at, *(task.updated_at for task in tasks)],
     )
@@ -253,6 +265,16 @@ def job_detail(request, organization_slug: str, job_id: int):
             "organization": organization,
             "job": job,
             "tasks": tasks,
+            "assessment_vacancy": assessment_run.requirements.vacancy
+            if assessment_run
+            else None,
+            "job_is_processing": bool(tasks)
+            and bool(
+                job.queued_count
+                or job.running_count
+                or job.status
+                in {BackgroundJob.Status.QUEUED, BackgroundJob.Status.RUNNING}
+            ),
             "origin_intake": _origin_intake_for_job(
                 job=job,
                 tasks=tasks,
@@ -264,13 +286,15 @@ def job_detail(request, organization_slug: str, job_id: int):
 
 @login_required
 @require_POST
-def job_retry(request, organization_slug: str, job_id: int):
+def job_retry(request, organization_slug: str, job_id: int, task_id: int | None = None):
     organization = _organization(request, organization_slug)
     job = get_object_or_404(
         BackgroundJob.objects.for_organization(organization),
         pk=job_id,
     )
-    count = retry_background_job(job=job, user=request.user)
+    if task_id is not None:
+        get_object_or_404(job.tasks.all(), pk=task_id)
+    count = retry_background_job(job=job, user=request.user, task_id=task_id)
     if count:
         messages.success(request, f"Requeued {count} exception target(s).")
     else:

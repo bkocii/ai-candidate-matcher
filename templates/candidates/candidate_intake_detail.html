@@ -154,7 +154,7 @@
         <div>
             <p class="eyebrow">AI profile preparation</p>
             <h2 id="profile-progress-title">Candidate profiles</h2>
-            {% if profile_review.processing_rows %}<p data-processing-message>Extraction is running. This page updates automatically while you keep it open.</p>{% else %}<p>Review extracted results and confirm the clean profiles together.</p>{% endif %}
+            {% if profile_review.processing_rows %}<p data-processing-message>CVs are queued or being extracted and checked. This page updates automatically; the worker continues even if you leave.</p>{% else %}<p>Review extracted results and confirm the ready profiles together.</p>{% endif %}
         </div>
         {% if queued_job %}<a class="secondary-button" href="{% url 'operations:job-detail' organization.slug queued_job.pk %}">Technical details</a>{% endif %}
     </div>
@@ -164,28 +164,36 @@
         <article><span>Needs attention</span><strong>{{ profile_review.needs_review_rows|length }}</strong></article>
         <article><span>Confirmed</span><strong>{{ profile_review.confirmed_rows|length }}</strong></article>
     </section>
+    <p class="help-text" role="status">Queued: {{ profile_review.queued_count }} · Running: {{ profile_review.running_count }} · Finished: {{ profile_review.completed_count }} of {{ profile_review.rows|length }}. Each running row names the candidate being processed.</p>
     <div class="intake-profile-results">
         {% for row in profile_review.rows %}
         <article class="intake-profile-result">
             <div>
                 <h3>{% if row.item.candidate %}<a href="{% url 'candidates:candidate-detail' organization.slug row.item.candidate.pk %}">{{ row.item.candidate.full_name }}</a>{% else %}Candidate unavailable{% endif %}</h3>
                 <span class="status-pill profile-status-{{ row.status }}">{{ row.status_label }}</span>
+                {% if row.task %}<p class="help-text">Attempt {{ row.task.attempt_count }}{% if row.task.status == "queued" %} · Waiting for worker{% elif row.task.status == "running" %} · Started {{ row.task.started_at|date:"H:i:s" }} UTC{% endif %}</p>{% endif %}
                 {% if row.profile %}<p>{{ row.skill_count }} skill{{ row.skill_count|pluralize }} · {{ row.fact_count }} other fact{{ row.fact_count|pluralize }}</p>{% endif %}
             </div>
+            <div class="intake-profile-content">
             {% if row.profile %}
             <details class="intake-profile-preview">
                 <summary>Preview extracted profile</summary>
                 {% if row.profile.relevant_experience_summary %}<p><strong>Experience:</strong> {{ row.profile.relevant_experience_summary }}</p>{% endif %}
                 <p><strong>Skills:</strong> {% for skill in row.profile.skills %}{{ skill.name }}{% if not forloop.last %}, {% endif %}{% empty %}None recorded{% endfor %}</p>
                 {% if row.status == "needs_review" %}<p class="field-errors">{{ row.reason }}</p>{% else %}<p class="help-text">{{ row.reason }}</p>{% endif %}
-                <a href="{% url 'candidates:candidate-profile-detail' organization.slug row.item.candidate.pk row.profile.pk %}">Open full profile and evidence</a>
+                <a href="{% url 'candidates:candidate-profile-detail' organization.slug row.item.candidate.pk row.profile.pk %}?return_to={% url 'candidates:candidate-intake-detail' organization.slug batch.pk %}">Open full profile and evidence</a>
             </details>
             {% else %}
             <details class="intake-profile-preview">
                 <summary>{% if row.status == "processing" %}Processing details{% else %}Why attention is needed{% endif %}</summary>
                 <p>{{ row.reason }}</p>
+
             </details>
+            <div class="button-row">                {% if row.item.accepted_document and row.item.candidate %}<a href="{% url 'candidates:candidate-document-download' organization.slug row.item.candidate.pk row.item.accepted_document.pk %}">Download original CV</a>{% endif %}
+                {% if row.task %}<a href="{% url 'operations:job-detail' organization.slug row.task.job_id %}">View extraction job</a>{% endif %}</div>
+            {% if row.retryable %}<form method="post" action="{% url 'operations:task-retry' organization.slug row.task.job_id row.task.pk %}">{% csrf_token %}<button class="secondary-button" type="submit">Retry extraction for {{ row.item.candidate.full_name }}</button></form>{% endif %}
             {% endif %}
+            </div>
         </article>
         {% endfor %}
     </div>
@@ -208,7 +216,7 @@
     {% if queued_job %}{% if queued_job.failed_count or queued_job.skipped_count %}
     <form method="post" action="{% url 'operations:job-retry' organization.slug queued_job.pk %}">
         {% csrf_token %}
-        <button class="secondary-button" type="submit">Retry failed profile extraction</button>
+        <button class="secondary-button" type="submit">Retry all failed extractions ({{ queued_job.failed_count|add:queued_job.skipped_count }})</button>
     </form>
     {% endif %}{% endif %}
 </section>

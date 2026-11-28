@@ -477,14 +477,19 @@ def process_next_background_task(
     return BackgroundTask.objects.get(pk=task.pk)
 
 
-def retry_background_job(*, job: BackgroundJob, user: User) -> int:
+def retry_background_job(
+    *, job: BackgroundJob, user: User, task_id: int | None = None
+) -> int:
     """Explicitly requeue exceptions; successful work remains reusable."""
     require_organization_object_access(user, job)
     with transaction.atomic():
         job = BackgroundJob.objects.select_for_update().get(pk=job.pk)
-        count = job.tasks.filter(
+        targets = job.tasks.filter(
             status__in=[BackgroundTask.Status.SKIPPED, BackgroundTask.Status.FAILED]
-        ).update(
+        )
+        if task_id is not None:
+            targets = targets.filter(pk=task_id)
+        count = targets.update(
             status=BackgroundTask.Status.QUEUED,
             failure_code="",
             lease_expires_at=None,
@@ -492,11 +497,9 @@ def retry_background_job(*, job: BackgroundJob, user: User) -> int:
             updated_at=timezone.now(),
         )
         if count:
-            BackgroundJob.objects.filter(pk=job.pk).update(
-                status=BackgroundJob.Status.QUEUED,
-                skipped_count=0,
-                failed_count=0,
-                completed_at=None,
-                updated_at=timezone.now(),
-            )
+            _refresh_job(job.pk)
+            if not job.tasks.filter(status=BackgroundTask.Status.RUNNING).exists():
+                BackgroundJob.objects.filter(pk=job.pk).update(
+                    status=BackgroundJob.Status.QUEUED
+                )
     return count

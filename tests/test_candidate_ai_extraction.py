@@ -675,6 +675,39 @@ def test_service_stops_after_one_failed_evidence_repair() -> None:
     assert all(event.failure_code == "ai_application_validation" for event in events)
 
 
+def test_partial_skill_repair_retains_only_verified_facts_and_requires_review():
+    user, organization, candidate, document = make_workspace()
+    output = extracted_output()
+    output.skills[1].evidence = "Python: 5 years"
+    gateway = SequenceGateway(output, output)
+
+    result = extract_candidate_profile(document=document, user=user, gateway=gateway)
+
+    assert result.profile.status == CandidateProfile.Status.DRAFT
+    assert [x["name"] for x in result.profile.skills] == ["Python"]
+    assert any(
+        "omitted" in x and "partial draft" in x for x in result.profile.ambiguities
+    )
+    assert not CandidateSkill.objects.filter(candidate=candidate).exists()
+    assert len(gateway.calls) == 2
+    assert list(
+        AIUsageEvent.objects.filter(organization=organization)
+        .order_by("id")
+        .values_list("status", flat=True)
+    ) == ["failed", "succeeded"]
+
+
+def test_partial_skill_recovery_does_not_hide_non_skill_evidence_failures():
+    user, _, _, document = make_workspace()
+    output = extracted_output(location="City absent from the evidence")
+    output.skills[1].evidence = "Python: 5 years"
+    with pytest.raises(ValidationError):
+        extract_candidate_profile(
+            document=document, user=user, gateway=SequenceGateway(output, output)
+        )
+    assert not CandidateProfile.objects.exists()
+
+
 def test_service_creates_versioned_profile_draft_without_matching_changes() -> None:
     user, _, candidate, document = make_workspace()
     gateway = RecordingGateway()

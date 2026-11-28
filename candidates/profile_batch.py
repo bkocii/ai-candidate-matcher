@@ -6,6 +6,7 @@ from django.db import transaction
 
 from accounts.models import User
 from candidates.ai_extraction import confirm_candidate_profile
+from candidates.classification_notes import review_ambiguities
 from candidates.models import (
     Candidate,
     CandidateIntakeBatch,
@@ -29,6 +30,22 @@ class IntakeProfileReviewRow:
     profile: CandidateProfile | None
     status: str
     reason: str
+    task: BackgroundTask | None = None
+
+    @property
+    def retryable(self) -> bool:
+        return (
+            self.profile is None
+            and self.task is not None
+            and self.task.status
+            in {BackgroundTask.Status.SKIPPED, BackgroundTask.Status.FAILED}
+        )
+
+    @property
+    def processing_label(self) -> str:
+        if self.task and self.task.status == BackgroundTask.Status.QUEUED:
+            return "Queued - waiting for worker"
+        return "Extracting and checking CV facts"
 
     @property
     def eligible(self) -> bool:
@@ -80,7 +97,7 @@ class IntakeProfileReviewRow:
     @property
     def status_label(self) -> str:
         return {
-            PROFILE_PROCESSING: "Processing",
+            PROFILE_PROCESSING: self.processing_label,
             PROFILE_READY: "Ready to confirm",
             PROFILE_NEEDS_REVIEW: "Needs individual review",
             PROFILE_CONFIRMED: "Already confirmed",
@@ -90,6 +107,21 @@ class IntakeProfileReviewRow:
 @dataclass(frozen=True)
 class IntakeProfileReview:
     rows: tuple[IntakeProfileReviewRow, ...]
+
+    @property
+    def queued_count(self) -> int:
+        return sum(bool(row.task and row.task.status == "queued") for row in self.rows)
+
+    @property
+    def running_count(self) -> int:
+        return sum(bool(row.task and row.task.status == "running") for row in self.rows)
+
+    @property
+    def completed_count(self) -> int:
+        return sum(
+            bool(row.task and row.task.status in {"succeeded", "failed", "skipped"})
+            for row in self.rows
+        )
 
     @property
     def eligible_rows(self) -> tuple[IntakeProfileReviewRow, ...]:
@@ -151,6 +183,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=None,
                     status=PROFILE_NEEDS_REVIEW,
                     reason="No exact accepted CV is linked to this intake record.",
@@ -188,6 +221,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=None,
                     status=status,
                     reason=reason,
@@ -198,6 +232,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_CONFIRMED,
                     reason="This exact profile is already confirmed.",
@@ -208,20 +243,23 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_NEEDS_REVIEW,
                     reason="The candidate is not active.",
                 )
             )
             continue
-        if latest.ambiguities:
+        if review_ambiguities(latest):
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_NEEDS_REVIEW,
                     reason=(
-                        "The profile contains ambiguities requiring individual review."
+                        "Profile saved. Review the extracted information "
+                        "before confirming."
                     ),
                 )
             )
@@ -230,6 +268,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_NEEDS_REVIEW,
                     reason=(
@@ -244,6 +283,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_NEEDS_REVIEW,
                     reason=" ".join(conflict.message for conflict in conflicts),
@@ -258,6 +298,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_NEEDS_REVIEW,
                     reason="The source CV changed after extraction.",
@@ -272,6 +313,7 @@ def review_intake_profiles(
             rows.append(
                 IntakeProfileReviewRow(
                     item=item,
+                    task=latest_task_by_document.get(item.accepted_document_id),
                     profile=latest,
                     status=PROFILE_CONFIRMED,
                     reason="A newer candidate profile is already confirmed.",
@@ -281,6 +323,7 @@ def review_intake_profiles(
         rows.append(
             IntakeProfileReviewRow(
                 item=item,
+                task=latest_task_by_document.get(item.accepted_document_id),
                 profile=latest,
                 status=PROFILE_READY,
                 reason="Evidence validated with no recorded review exception.",

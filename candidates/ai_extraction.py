@@ -424,6 +424,8 @@ Role discovery rules:
   devops, data, qa, security, product, design, or other.
 - seniority must be one of unknown, junior, mid, senior, lead, manager, or
   executive.
+- Missing role family or seniority, or role family other, is acceptable. Do not
+  add an ambiguity solely for these optional classifications.
 - Classify only from an explicit current or recent job title or role statement.
   Django Developer and Python Developer map to backend. Do not infer a role from
   a skills list, and do not infer seniority from age, dates, or years alone.
@@ -666,9 +668,15 @@ def _drop_unsupported_classification(
     ):
         if issue.label == "role family":
             updates.update(role_family="unknown", role_family_evidence="")
+        elif issue.label == "seniority":
+            updates.update(seniority="unknown", seniority_evidence="")
     if not updates:
         return output
-    warning = "Role family could not be verified from the CV; left Not determined."
+    warning = (
+        "Role family could not be verified from the CV; left Not determined."
+        if "role_family" in updates
+        else "Seniority could not be verified from the CV; left Not determined."
+    )
     ambiguities = list(output.ambiguities)
     if warning not in ambiguities:
         if len(ambiguities) < 40:
@@ -678,6 +686,36 @@ def _drop_unsupported_classification(
             ambiguities[0] = warning + " " + ambiguities[0][: 299 - len(warning)]
     updates["ambiguities"] = ambiguities
     return CandidateProfileExtraction.model_validate(output.model_dump() | updates)
+
+
+def _omit_unverified_skills_after_repair(
+    *, output: CandidateProfileExtraction, sanitized_source: str
+) -> CandidateProfileExtraction:
+    issues = _profile_evidence_issues(output=output, sanitized_source=sanitized_source)
+    if not issues or len(output.ambiguities) >= 40:
+        return output
+    invalid = set()
+    for issue in issues:
+        match = re.fullmatch(r"skill item ([1-9][0-9]*)", issue.label)
+        if not match:
+            return output
+        invalid.add(int(match[1]) - 1)
+    retained = [
+        item for index, item in enumerate(output.skills) if index not in invalid
+    ]
+    if not retained:
+        return output
+    return CandidateProfileExtraction.model_validate(
+        output.model_dump()
+        | {
+            "skills": [item.model_dump() for item in retained],
+            "ambiguities": [
+                *output.ambiguities,
+                f"{len(invalid)} AI-proposed skill(s) could not be verified and were "
+                "omitted. Review CV skills before confirming this partial draft.",
+            ],
+        }
+    )
 
 
 def validate_profile_evidence(
@@ -825,6 +863,9 @@ def extract_candidate_profile(
                 }
             )
             output = _drop_unsupported_classification(
+                output=output, sanitized_source=sanitized_source
+            )
+            output = _omit_unverified_skills_after_repair(
                 output=output, sanitized_source=sanitized_source
             )
             validate_profile_evidence(

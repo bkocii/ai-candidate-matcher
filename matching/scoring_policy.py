@@ -1,1 +1,1 @@
-ALGORITHM_VERSION = "deterministic_skill_relevance.v7"
+ALGORITHM_VERSION = "deterministic_skill_relevance.v8"

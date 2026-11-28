@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from django.core.exceptions import PermissionDenied
 from django.db.models import OuterRef, Prefetch, Subquery
 
 from accounts.models import User
@@ -8,7 +9,11 @@ from candidates.profile_review import candidate_profile_conflicts
 from matching.models import MatchAssessment, ReviewDecision
 from matching.staleness import MatchRunStaleness, assess_match_run_staleness
 from organizations.models import Organization
-from organizations.permissions import require_organization_access
+from organizations.permissions import (
+    require_organization_access,
+    require_organization_object_access,
+)
+from vacancies.models import Vacancy
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,7 @@ class AssessmentReviewQueue:
 
 def _profile_review_exceptions(
     organization: Organization,
+    vacancy: Vacancy | None = None,
 ) -> tuple[ProfileReviewException, ...]:
     latest_profile_id = (
         CandidateProfile.objects.filter(candidate_id=OuterRef("candidate_id"))
@@ -147,6 +153,10 @@ def _profile_review_exceptions(
         .select_related("candidate")
         .order_by("candidate__full_name", "candidate_id")
     )
+    if vacancy is not None:
+        profiles = profiles.filter(
+            candidate__vacancy_considerations__vacancy=vacancy
+        ).distinct()
     exceptions = []
     for profile in profiles:
         conflict_count = len(
@@ -227,12 +237,20 @@ def build_assessment_review_queue(
     *,
     organization: Organization,
     user: User,
+    vacancy: Vacancy | None = None,
 ) -> AssessmentReviewQueue:
     """Return latest assessments with changed and exception-heavy items first."""
     require_organization_access(user, organization)
+    if vacancy is not None:
+        require_organization_object_access(user, vacancy)
+        if vacancy.organization_id != organization.pk:
+            raise PermissionDenied("Vacancy is outside this organization.")
+    assessments = _latest_assessments(organization)
+    if vacancy is not None:
+        assessments = assessments.filter(requirements__vacancy=vacancy)
     staleness_by_run: dict[int, MatchRunStaleness] = {}
     items: list[AssessmentReviewItem] = []
-    for assessment in _latest_assessments(organization):
+    for assessment in assessments:
         run = assessment.shortlist_entry.match_run
         decision_history = assessment.shortlist_entry.decision_history_for_review
         latest_decision = decision_history[0] if decision_history else None
@@ -266,7 +284,7 @@ def build_assessment_review_queue(
         and item.current_decision.decision == ReviewDecision.Decision.REVISIT
         for item in items
     )
-    profile_exceptions = _profile_review_exceptions(organization)
+    profile_exceptions = _profile_review_exceptions(organization, vacancy)
     exception_count = len(profile_exceptions) + sum(
         item.actionable_exception for item in items
     )

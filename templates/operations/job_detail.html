@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Job {{ job.pk }} | {{ organization.name }}{% endblock %}
 
@@ -12,6 +13,7 @@
     </div>
     <div class="button-row">
         {% if origin_intake %}<a class="secondary-button" href="{% url 'candidates:candidate-intake-detail' organization.slug origin_intake.pk %}">Back to intake</a>{% endif %}
+        {% if assessment_vacancy %}<a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug assessment_vacancy.pk %}">Back to vacancy</a><a class="{% if job.failed_count or job.skipped_count %}secondary-button{% else %}primary-button{% endif %}" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ assessment_vacancy.pk }}&amp;scope=pending">Review candidates</a>{% endif %}
         <a class="secondary-button" href="{% url 'operations:job-list' organization.slug %}">All jobs</a>
         <a class="secondary-button" href="{% url 'operations:job-detail' organization.slug job.pk %}">Refresh status</a>
         {% if job.failed_count or job.skipped_count %}
@@ -20,7 +22,7 @@
     </div>
 </section>
 
-<section class="job-status-strip" aria-label="Job totals">
+<section class="job-status-strip" aria-label="Job totals" data-job-processing="{{ job_is_processing|yesno:'1,0' }}">
     <article><span>Total</span><strong>{{ job.total_count }}</strong></article>
     <article><span>Queued</span><strong>{{ job.queued_count }}</strong></article>
     <article><span>Running</span><strong>{{ job.running_count }}</strong></article>
@@ -29,6 +31,8 @@
     <article><span>Failed</span><strong>{{ job.failed_count }}</strong></article>
 </section>
 
+<p role="status">Finished {{ job.finished_count }} of {{ job.total_count }}.{% if job_is_processing %} This page updates automatically while work is queued or running.{% else %} Processing complete; review any exceptions below.{% endif %}</p>
+{% if assessment_vacancy %}<p class="section-note">Vacancy: {{ assessment_vacancy.title }}. You can review completed assessments while the remaining candidates are being processed.</p>{% endif %}
 {% if job.started_at %}
     <section class="job-timing-strip" aria-label="Processing times">
         <article><span>Queued</span><time datetime="{{ job.created_at|date:'c' }}">{{ job.created_at|date:"Y-m-d H:i:s" }} UTC</time></article>
@@ -55,7 +59,7 @@
                         {% elif task.failure_code %}
                             <p>{{ task.failure_label }}</p>
                             {% if task.source_url %}<a href="{{ task.source_url }}">Download original CV</a>{% endif %}
-                        {% else %}Waiting for worker{% endif %}
+                        {% elif task.status == "running" %}{% if job.workflow == "shortlist_assessment_batch" %}Assessing this candidate{% else %}Extracting and checking CV facts{% endif %}{% if task.started_at %}<br><small>Started {{ task.started_at|date:"H:i:s" }} UTC</small>{% endif %}{% elif task.status == "queued" %}Waiting for worker{% else %}Processing finished{% endif %}
                     </td>
                 </tr>
             {% endfor %}
@@ -63,3 +67,5 @@
     </table>
 </div>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/job-progress.js' %}" defer></script>{% endblock %}

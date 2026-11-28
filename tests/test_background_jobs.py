@@ -49,12 +49,12 @@ def profile_gateway():
     [
         (
             "Django statement absent from source",
-            "profile_evidence:source:skill:2",
+            "profile_evidence:source:skill:1",
             "quoted evidence was not found in the source CV",
         ),
         (
             "Python: 5 years",
-            "profile_evidence:fact:skill:2",
+            "profile_evidence:fact:skill:1",
             "claimed fact was not supported by its quoted evidence",
         ),
     ],
@@ -66,7 +66,7 @@ def test_profile_evidence_failure_is_actionable_and_retry_can_recover(
     job = queue_candidate_profile_batch(organization=organization, user=user).job
     output = extracted_output()
     skills = list(output.skills)
-    skills[1] = skills[1].model_copy(update={"evidence": evidence})
+    skills = [skills[1].model_copy(update={"evidence": evidence})]
     gateway = FakeAIGateway(
         response=output.model_copy(update={"skills": skills}),
         metadata=profile_metadata(),
@@ -83,7 +83,7 @@ def test_profile_evidence_failure_is_actionable_and_retry_can_recover(
         reverse("operations:job-detail", args=[organization.slug, job.pk])
     )
     content = response.content.decode()
-    assert "skill item 2" in content
+    assert "skill item 1" in content
     assert message in content
     assert "No profile was saved" in content
     assert "Download original CV" in content
@@ -136,6 +136,47 @@ def test_profile_batch_is_idempotent_and_creates_reviewable_draft():
     )
 
 
+def test_single_retry_keeps_other_exceptions_visible_and_cannot_cross_jobs(client):
+    user, organization, _, document = make_profile_workspace()
+    job = queue_candidate_profile_batch(organization=organization, user=user).job
+    first = job.tasks.get()
+    second = BackgroundTask.objects.create(
+        job=job,
+        target_type=first.target_type,
+        target_id=document.pk + 1000,
+        status=BackgroundTask.Status.SKIPPED,
+        failure_code="application_validation",
+    )
+    first.status = BackgroundTask.Status.SKIPPED
+    first.failure_code = "application_validation"
+    first.save()
+    client.force_login(user)
+    response = client.post(
+        reverse("operations:task-retry", args=[organization.slug, job.pk, first.pk])
+    )
+    assert response.status_code == 302
+    first.refresh_from_db()
+    second.refresh_from_db()
+    job.refresh_from_db()
+    assert first.status == BackgroundTask.Status.QUEUED
+    assert second.status == BackgroundTask.Status.SKIPPED
+    assert job.skipped_count == 1
+    assert job.tasks.filter(status="queued").count() == 1
+    assert (
+        client.post(
+            reverse(
+                "operations:task-retry",
+                args=[organization.slug, job.pk, second.pk + 1000],
+            )
+        ).status_code
+        == 404
+    )
+    assert retry_background_job(job=job, user=user) == 1
+    job.refresh_from_db()
+    assert job.skipped_count == 0
+    assert job.tasks.filter(status="queued").count() == 2
+
+
 def test_completed_job_page_shows_processing_times_and_duration(client):
     user, organization, _, _ = make_profile_workspace()
     job = queue_candidate_profile_batch(organization=organization, user=user).job
@@ -160,6 +201,32 @@ def test_completed_job_page_shows_processing_times_and_duration(client):
     assert "Duration" in content
     assert "1 min 5 sec" in content
     assert content.count("UTC") >= 4
+
+
+def test_assessment_job_shows_active_progress_and_vacancy_review_links(client):
+    user, organization, _, _, _, vacancy, run, _ = make_match_workspace()
+    job = queue_shortlist_assessment_batch(run=run, user=user).job
+    client.force_login(user)
+    url = reverse("operations:job-detail", args=[organization.slug, job.pk])
+    response = client.get(url)
+    content = response.content.decode()
+    assert response.context["job_is_processing"] is True
+    assert response.context["assessment_vacancy"] == vacancy
+    assert 'data-job-processing="1"' in content
+    assert "job-progress.js" in content
+    assert f"?vacancy={vacancy.pk}&amp;scope=pending" in content
+    assert "Review candidates" in content
+
+    job.tasks.update(status=BackgroundTask.Status.RUNNING, started_at=timezone.now())
+    content = client.get(url).content.decode()
+    assert "Assessing this candidate" in content
+    assert "Waiting for worker" not in content
+
+    job.tasks.update(status=BackgroundTask.Status.QUEUED)
+    process_next_background_task(job_id=job.pk, gateway=ConfiguredAssessmentGateway())
+    response = client.get(url)
+    assert response.context["job_is_processing"] is False
+    assert 'data-job-processing="0"' in response.content.decode()
 
 
 def test_profile_batch_reuses_profiled_source_and_queues_new_corrected_cv_only():

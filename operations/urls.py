@@ -6,6 +6,12 @@ app_name = "operations"
 
 urlpatterns = [
     path(
+        "organizations/<slug:organization_slug>/jobs/<int:job_id>/"
+        "tasks/<int:task_id>/retry/",
+        views.job_retry,
+        name="task-retry",
+    ),
+    path(
         "organizations/<slug:organization_slug>/jobs/",
         views.job_list,
         name="job-list",

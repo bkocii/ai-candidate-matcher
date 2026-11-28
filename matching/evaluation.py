@@ -5,6 +5,11 @@ from django.core.exceptions import ValidationError
 
 from accounts.models import User
 from candidates.models import Candidate, CandidateProfile
+from matching.language_levels import (
+    CEFR_LEVELS,
+    explicit_cefr_level,
+    parse_language_minimum,
+)
 from matching.models import CandidateSkill, HardConstraintRule, normalize_taxonomy_value
 from matching.skill_matching import candidate_skills_by_canonical_key
 from matching.skill_taxonomy import canonical_skill_key
@@ -311,6 +316,51 @@ def _evaluate_profile_fact(
                 "remains eligible for recruiter review."
             ),
         )
+    if rule.rule_type == HardConstraintRule.RuleType.LANGUAGE:
+        minimum = parse_language_minimum(rule.expected_value)
+        if minimum is not None:
+            language, required_level = minimum
+            matching = [
+                item
+                for item in profile.languages
+                if normalize_taxonomy_value(item["language"]) == language
+            ]
+            levels = [
+                explicit_cefr_level(item.get("proficiency", "")) for item in matching
+            ]
+            if not levels or None in levels or len(set(levels)) != 1:
+                return _unknown(
+                    rule,
+                    explanation=(
+                        "The required language has no single explicit CEFR level "
+                        "in the confirmed profile. Review the language evidence."
+                    ),
+                    candidate_value="; ".join(
+                        f"{item['language']} {item.get('proficiency', '')}".strip()
+                        for item in matching
+                    )
+                    or "Not recorded",
+                    evidence="; ".join(item["evidence"] for item in matching),
+                )
+            candidate_level = levels[0]
+            passed = CEFR_LEVELS[candidate_level] >= CEFR_LEVELS[required_level]
+            return RuleEvaluation(
+                rule_id=rule.pk,
+                rule_type=rule.rule_type,
+                rule_label=rule.get_rule_type_display(),
+                source_text=rule.source_text,
+                outcome=RuleOutcome.PASSED if passed else RuleOutcome.FAILED,
+                expected_value=_expected_value(rule),
+                candidate_value=f"{matching[0]['language']} {candidate_level}",
+                explanation=(
+                    f"The recorded {candidate_level} level meets "
+                    f"the minimum {required_level}."
+                    if passed
+                    else f"The recorded {candidate_level} level is below "
+                    f"the minimum {required_level}."
+                ),
+                evidence=matching[0]["evidence"],
+            )
     facts = _profile_items_for_rule(rule=rule, profile=profile)
     for candidate_value, evidence in facts:
         if normalize_taxonomy_value(candidate_value) == rule.normalized_expected_value:

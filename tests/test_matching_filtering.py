@@ -33,7 +33,9 @@ from vacancies.services import (
 pytestmark = pytest.mark.django_db
 
 
-def add_confirmed_profile(*, candidate: Candidate, user: User) -> CandidateProfile:
+def add_confirmed_profile(
+    *, candidate: Candidate, user: User, languages=None
+) -> CandidateProfile:
     document = CandidateDocument.objects.create(
         candidate=candidate,
         document_type=CandidateDocument.DocumentType.CV,
@@ -57,6 +59,7 @@ def add_confirmed_profile(*, candidate: Candidate, user: User) -> CandidateProfi
         confirmed_by=user,
         confirmed_at=timezone.now(),
         created_by=user,
+        languages=languages or [],
     )
 
 
@@ -111,6 +114,162 @@ def add_required_skill_rule(
         skill_label="Python",
         position=position,
     )
+
+
+@pytest.mark.parametrize(
+    "expected",
+    [
+        "English B2",
+        "English at B2 level or higher",
+        "English (B2)",
+        "English at least B2",
+        "English: B2 minimum",
+        "English B2+",
+    ],
+)
+def test_parse_explicit_language_minimum(expected):
+    from matching.language_levels import parse_language_minimum
+
+    assert parse_language_minimum(expected) == ("english", "B2")
+
+
+@pytest.mark.parametrize(
+    ("proficiency", "outcome"),
+    [
+        ("A1", RuleOutcome.FAILED),
+        ("A2", RuleOutcome.FAILED),
+        ("B1", RuleOutcome.FAILED),
+        ("B2", RuleOutcome.PASSED),
+        ("C1", RuleOutcome.PASSED),
+        ("C2", RuleOutcome.PASSED),
+        ("working knowledge", RuleOutcome.UNKNOWN),
+        ("fluent", RuleOutcome.UNKNOWN),
+        ("", RuleOutcome.UNKNOWN),
+        ("B1-B2", RuleOutcome.UNKNOWN),
+    ],
+)
+def test_cefr_language_minimum_uses_ordered_levels(proficiency, outcome):
+    expected = "English at B2 level or higher"
+    user, organization = make_workspace()
+    _, requirements = make_requirements(organization=organization, user=user)
+    create_hard_constraint_rule(
+        requirements=requirements,
+        user=user,
+        rule_type=HardConstraintRule.RuleType.LANGUAGE,
+        source_text=expected,
+        expected_value=expected,
+        position=1,
+    )
+    confirm_requirements_draft(requirements=requirements, user=user)
+    candidate = Candidate.objects.create(
+        organization=organization, full_name="Language Candidate", created_by=user
+    )
+    add_confirmed_profile(
+        candidate=candidate,
+        user=user,
+        languages=[
+            {
+                "language": "English",
+                "proficiency": proficiency,
+                "evidence": f"English: {proficiency}",
+            }
+        ],
+    )
+
+    result = evaluate_candidate_constraints(
+        requirements=requirements, candidate=candidate, user=user
+    )
+
+    assert result.rule_results[0].outcome == outcome
+    if outcome != RuleOutcome.UNKNOWN:
+        assert result.rule_results[0].candidate_value == f"English {proficiency}"
+        assert result.rule_results[0].evidence == f"English: {proficiency}"
+
+
+@pytest.mark.parametrize(
+    ("languages", "expected"),
+    [
+        (
+            [{"language": "German", "proficiency": "C1", "evidence": "German C1"}],
+            "English B2",
+        ),
+        (
+            [{"language": "English", "proficiency": "C1", "evidence": "English C1"}],
+            "English B2 or German B1",
+        ),
+        (
+            [
+                {"language": "English", "proficiency": "B1", "evidence": "English B1"},
+                {"language": "English", "proficiency": "C1", "evidence": "English C1"},
+            ],
+            "English B2",
+        ),
+    ],
+)
+def test_cefr_comparison_does_not_infer_different_or_ambiguous_language(
+    languages, expected
+):
+    user, organization = make_workspace()
+    _, requirements = make_requirements(organization=organization, user=user)
+    create_hard_constraint_rule(
+        requirements=requirements,
+        user=user,
+        rule_type=HardConstraintRule.RuleType.LANGUAGE,
+        source_text=expected,
+        expected_value=expected,
+        position=1,
+    )
+    confirm_requirements_draft(requirements=requirements, user=user)
+    candidate = Candidate.objects.create(
+        organization=organization, full_name="Review Candidate", created_by=user
+    )
+    add_confirmed_profile(candidate=candidate, user=user, languages=languages)
+    result = evaluate_candidate_constraints(
+        requirements=requirements, candidate=candidate, user=user
+    )
+    assert result.rule_results[0].outcome == RuleOutcome.UNKNOWN
+
+
+def test_shortlist_accepts_c1_for_b2_but_excludes_lower_or_unknown_levels():
+    from matching.scoring import generate_shortlist
+
+    user, organization = make_workspace()
+    vacancy, requirements = make_requirements(organization=organization, user=user)
+    create_hard_constraint_rule(
+        requirements=requirements,
+        user=user,
+        rule_type=HardConstraintRule.RuleType.LANGUAGE,
+        source_text="English at B2 level or higher",
+        expected_value="English at B2 level or higher",
+        position=1,
+    )
+    confirm_requirements_draft(requirements=requirements, user=user)
+    candidates = []
+    for level in ("C1", "A2", "working knowledge"):
+        candidate = Candidate.objects.create(
+            organization=organization, full_name=f"Language {level}", created_by=user
+        )
+        candidates.append(candidate)
+        add_confirmed_profile(
+            candidate=candidate,
+            user=user,
+            languages=[
+                {
+                    "language": "English",
+                    "proficiency": level,
+                    "evidence": f"English {level}",
+                }
+            ],
+        )
+        associate_candidate_with_vacancy(
+            candidate=candidate, vacancy=vacancy, user=user
+        )
+
+    run = generate_shortlist(requirements=requirements, user=user)
+
+    assert list(run.entries.values_list("candidate_id", flat=True)) == [
+        candidates[0].pk
+    ]
 
 
 def add_location_rule(

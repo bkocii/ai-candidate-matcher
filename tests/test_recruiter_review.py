@@ -38,6 +38,108 @@ def create_assessment(user, profile, entry, *, score=82):
     ).assessment
 
 
+def test_review_queue_filters_counts_and_navigation_by_vacancy(client):
+    from candidates.models import Candidate, CandidateDocument
+    from matching.scoring import generate_shortlist
+    from matching.services import sync_requirement_skills
+    from tests.vacancy_candidate_helpers import associate_candidate_with_vacancy
+    from vacancies.models import Vacancy, VacancyRequirements
+    from vacancies.services import confirm_requirements_draft
+
+    user, organization, candidate, document, profile, vacancy, _, entry = (
+        make_workspace()
+    )
+    other = Vacancy.objects.create(
+        organization=organization,
+        title="Other vacancy",
+        description="Python",
+        created_by=user,
+    )
+    requirements = VacancyRequirements.objects.create(
+        vacancy=other,
+        version=1,
+        source_description="Python",
+        summary="Python role",
+        must_have_skills=["Python"],
+        created_by=user,
+    )
+    sync_requirement_skills(requirements=requirements, user=user)
+    confirm_requirements_draft(requirements=requirements, user=user)
+    associate_candidate_with_vacancy(candidate=candidate, vacancy=other, user=user)
+    other_run = generate_shortlist(requirements=requirements, user=user)
+    other_entry = other_run.entries.get()
+    first = create_assessment(user, profile, entry)
+    second = create_assessment(user, profile, other_entry)
+
+    unrelated = Candidate.objects.create(
+        organization=organization, full_name="Unlinked draft", created_by=user
+    )
+    unrelated_document = CandidateDocument.objects.create(
+        candidate=unrelated,
+        original_filename="unlinked.pdf",
+        file="candidate_documents/unlinked.pdf",
+        document_type="cv",
+        content_type="application/pdf",
+        size_bytes=10,
+        sha256="d" * 64,
+        extraction_status="succeeded",
+        extracted_text="Employment dates require review.",
+        extracted_at=document.extracted_at,
+        uploaded_by=user,
+    )
+    CandidateProfile.objects.create(
+        candidate=unrelated,
+        source_document=unrelated_document,
+        version=1,
+        source_document_sha256=unrelated_document.sha256,
+        source_text_sha256="f" * 64,
+        ambiguities=["Dates need review"],
+        created_by=user,
+    )
+
+    all_reviews = build_assessment_review_queue(organization=organization, user=user)
+    assert {item.assessment.pk for item in all_reviews.items} == {first.pk, second.pk}
+    assert len(all_reviews.profile_exceptions) == 1
+    scoped = build_assessment_review_queue(
+        organization=organization, user=user, vacancy=vacancy
+    )
+    assert [item.assessment.pk for item in scoped.items] == [first.pk]
+    assert scoped.total_count == 1
+    assert scoped.pending_count == 1
+    assert not scoped.profile_exceptions
+    client.force_login(user)
+    response = client.get(
+        queue_url(organization), {"vacancy": vacancy.pk, "scope": "pending"}
+    )
+    content = response.content.decode()
+    assert response.context["selected_vacancy"] == vacancy
+    assert [item.assessment.pk for item in response.context["page"].object_list] == [
+        first.pk
+    ]
+    assert f"?scope=exceptions&amp;vacancy={vacancy.pk}" in content
+    assert "Back to vacancy" in content
+    assert 'name="vacancy"' in content
+    response = client.post(
+        reverse(
+            "matching:assessment-review-decide", args=[organization.slug, first.pk]
+        ),
+        {"decision": "revisit", "notes": "Review availability later."},
+    )
+    assert response.url == reverse(
+        "vacancies:vacancy-detail", args=[organization.slug, vacancy.pk]
+    )
+
+
+def test_review_vacancy_filter_rejects_cross_tenant_and_invalid_ids(client):
+    user, organization, *_ = make_workspace()
+    _, _, _, _, _, other, *_ = make_workspace(username="other-review")
+    client.force_login(user)
+    for value in (other.pk, "invalid", str(2**64)):
+        assert (
+            client.get(queue_url(organization), {"vacancy": value}).status_code == 404
+        )
+
+
 def routine_output(context) -> MatchAssessmentOutput:
     evidence_id = context.candidate_evidence[0].identifier
     return MatchAssessmentOutput.model_validate(

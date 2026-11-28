@@ -7,10 +7,16 @@
     <div>
         <p class="eyebrow">Recruiter review</p>
         <h1 id="review-queue-title">Candidate reviews</h1>
-        <p class="lede">Resolve exceptions first, then make the remaining individual decisions.</p>
+        <p class="lede">{% if selected_vacancy %}{{ selected_vacancy.title }} · {% endif %}Resolve exceptions first, then make the remaining individual decisions.</p>
     </div>
+    {% if selected_vacancy %}<a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug selected_vacancy.pk %}">Back to vacancy</a>{% endif %}
 </section>
-
+<form method="get" class="review-vacancy-filter">
+    <input type="hidden" name="scope" value="{{ scope }}">
+    <div class="field"><label for="review-vacancy">Vacancy</label>
+    <select id="review-vacancy" name="vacancy"><option value="">All vacancies</option>{% for vacancy in review_vacancies %}<option value="{{ vacancy.pk }}"{% if selected_vacancy.pk == vacancy.pk %} selected{% endif %}>{{ vacancy.title }}{% if vacancy.client_company %} · {{ vacancy.client_company.name }}{% endif %}</option>{% endfor %}</select></div>
+    <button class="secondary-button" type="submit">Filter reviews</button>
+</form>
 <section class="review-status-strip" aria-label="Review queue summary">
     <article class="review-status-attention"><span>Exceptions</span><strong>{{ queue.exception_count }}</strong></article>
     <article><span>Decision pending</span><strong>{{ queue.pending_count }}</strong></article>
@@ -19,9 +25,9 @@
 </section>
 
 <nav class="review-scope-nav" aria-label="Review queue scope">
-    <a href="?scope=exceptions"{% if scope == "exceptions" %} aria-current="page"{% endif %}>Exceptions ({{ queue.exception_count }})</a>
-    <a href="?scope=pending"{% if scope == "pending" %} aria-current="page"{% endif %}>Decision pending ({{ queue.pending_count }})</a>
-    <a href="?scope=completed"{% if scope == "completed" %} aria-current="page"{% endif %}>Completed ({{ queue.completed_count }})</a>
+    <a href="?scope=exceptions{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "exceptions" %} aria-current="page"{% endif %}>Exceptions ({{ queue.exception_count }})</a>
+    <a href="?scope=pending{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "pending" %} aria-current="page"{% endif %}>Decision pending ({{ queue.pending_count }})</a>
+    <a href="?scope=completed{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "completed" %} aria-current="page"{% endif %}>Completed ({{ queue.completed_count }})</a>
 </nav>
 <p class="review-secondary-counts">Rejected: {{ queue.rejected_count }} · Revisit later: {{ queue.revisit_count }}</p>
 
@@ -96,9 +102,9 @@
 
     {% if page.paginator.num_pages > 1 %}
         <nav class="pagination" aria-label="Review queue pages">
-            {% if page.has_previous %}<a href="?scope={{ scope }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+            {% if page.has_previous %}<a href="?scope={{ scope }}{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
             <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-            {% if page.has_next %}<a href="?scope={{ scope }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+            {% if page.has_next %}<a href="?scope={{ scope }}{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
         </nav>
     {% endif %}
 {% elif not profile_exceptions %}
