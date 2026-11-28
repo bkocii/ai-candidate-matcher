@@ -327,3 +327,50 @@ def test_review_routes_and_service_do_not_disclose_another_organization(client):
     assert mismatched_response.status_code == 404
     with pytest.raises(PermissionDenied):
         build_assessment_review_queue(organization=organization, user=outsider)
+
+
+def test_review_queue_consolidates_candidate_across_shortlist_runs(client):
+    from django.utils import timezone
+
+    from matching.models import MatchAssessment
+    from matching.scoring import generate_shortlist
+
+    user, organization, _, _, profile, vacancy, requirements, entry = make_workspace()
+    first = create_assessment(user, profile, entry, score=70)
+    old_high_version = create_assessment(user, profile, entry, score=75)
+    new_run = generate_shortlist(requirements=requirements, user=user)
+    new_entry = new_run.entries.get()
+    latest = create_assessment(user, profile, new_entry, score=90)
+    assert old_high_version.version > latest.version
+
+    # Assessment versions restart for each entry; timestamps and IDs determine
+    # the latest assessment across runs, even when timestamps are identical.
+    MatchAssessment.objects.filter(pk__in=[old_high_version.pk, latest.pk]).update(
+        created_at=timezone.now()
+    )
+    for selected_vacancy in (None, vacancy):
+        queue = build_assessment_review_queue(
+            organization=organization, user=user, vacancy=selected_vacancy
+        )
+        assert [item.assessment.pk for item in queue.items] == [latest.pk]
+        assert queue.total_count == queue.pending_count == 1
+        assert queue.completed_count == 0
+
+    client.force_login(user)
+    response = client.get(queue_url(organization), {"scope": "all"})
+    content = response.content.decode()
+    assert detail_url(organization, latest) in content
+    assert detail_url(organization, first) not in content
+    assert detail_url(organization, old_high_version) not in content
+    assert client.get(detail_url(organization, first)).status_code == 200
+    assert (
+        MatchAssessment.objects.filter(
+            pk__in=[first.pk, old_high_version.pk, latest.pk]
+        ).count()
+        == 3
+    )
+
+    # A new run without a completed assessment must not remove the last result.
+    generate_shortlist(requirements=requirements, user=user)
+    queue = build_assessment_review_queue(organization=organization, user=user)
+    assert [item.assessment.pk for item in queue.items] == [latest.pk]

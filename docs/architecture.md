@@ -1278,3 +1278,23 @@ tabs/expanded details/text selection and cancels on form submission. It never
 starts processing, calls AI, edits a decision or changes the durable worker
 architecture. Match-run scope is resolved through tenant-scoped querysets before
 rendering vacancy/review links.
+
+
+### MT-060 — Latest candidate assessment per vacancy
+
+The Reviews queue now selects the newest completed assessment per candidate and
+vacancy across all shortlist runs and requirement versions. Previously it selected
+one per shortlist entry, so rebuilding a shortlist left duplicate candidate rows.
+Selection uses assessment creation time with ID as a deterministic tie-breaker;
+entry-local version numbers cannot rank assessments across different runs.
+Counts, filters and next-review navigation use this consolidated queue. A candidate
+assessed for separate vacancies still appears once for each vacancy. Starting a
+new run without a completed assessment retains the previous available result.
+Historical assessments and recruiter decisions are retained; no database migration
+or data deletion is required.
+
+Manual retest: assess the same candidate again after generating a new shortlist
+for the same vacancy. Reviews should show only the newest assessment and count
+the candidate once. Check organization-wide and vacancy-filtered views. A different
+vacancy should retain its separate assessment. Earlier assessment URLs remain
+accessible. Installed-patch browser verification remains pending.

@@ -18,7 +18,7 @@ from vacancies.models import Vacancy
 
 @dataclass(frozen=True)
 class AssessmentReviewItem:
-    """Compact, derived review state for one entry's latest assessment."""
+    """Compact, derived review state for one candidate/vacancy assessment."""
 
     assessment: MatchAssessment
     staleness: MatchRunStaleness
@@ -175,11 +175,14 @@ def _profile_review_exceptions(
 
 
 def _latest_assessments(organization: Organization):
+    # Entry-local versions restart on each run; compare timestamps across runs.
     latest_assessment_id = (
         MatchAssessment.objects.filter(
-            shortlist_entry_id=OuterRef("shortlist_entry_id")
+            shortlist_entry__candidate_id=OuterRef("shortlist_entry__candidate_id"),
+            requirements__vacancy_id=OuterRef("requirements__vacancy_id"),
+            requirements__vacancy__organization=organization,
         )
-        .order_by("-version", "-created_at", "-id")
+        .order_by("-created_at", "-id")
         .values("pk")[:1]
     )
     current_profile_id = (

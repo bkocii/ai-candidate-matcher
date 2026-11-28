@@ -2443,3 +2443,25 @@ Final combined verification: full `uv run python scripts/check.py` passed with 7
    must be from the original vacancy; its review queue backlink stays scoped.
 
 Verification: full `uv run python scripts/check.py` passed with 723 tests and all system/deployment/static, migration-drift, Ruff and dependency checks. JavaScript smoke checks covered refresh, terminal states, hidden tabs, selected text and form submission. Installed-patch browser acceptance remains pending. No migration is required.
+
+
+### MT-060 — Latest candidate assessment per vacancy
+
+The Reviews queue now selects the newest completed assessment per candidate and
+vacancy across all shortlist runs and requirement versions. Previously it selected
+one per shortlist entry, so rebuilding a shortlist left duplicate candidate rows.
+Selection uses assessment creation time with ID as a deterministic tie-breaker;
+entry-local version numbers cannot rank assessments across different runs.
+Counts, filters and next-review navigation use this consolidated queue. A candidate
+assessed for separate vacancies still appears once for each vacancy. Starting a
+new run without a completed assessment retains the previous available result.
+Historical assessments and recruiter decisions are retained; no database migration
+or data deletion is required.
+
+Manual retest: assess the same candidate again after generating a new shortlist
+for the same vacancy. Reviews should show only the newest assessment and count
+the candidate once. Check organization-wide and vacancy-filtered views. A different
+vacancy should retain its separate assessment. Earlier assessment URLs remain
+accessible. Installed-patch browser verification remains pending.
+
+Verification: full `uv run python scripts/check.py` passed with 724 tests, system/deployment/static checks, migration-drift detection, Ruff and dependency checks. Focused review/decision tests: 25 passed. Browser retest remains pending.
