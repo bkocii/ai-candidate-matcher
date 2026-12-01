@@ -45,7 +45,7 @@
 {% endif %}
 
 {% if current_requirements %}
-<section class="report-section vacancy-shortlist" aria-labelledby="shortlist-title">
+<section class="report-section vacancy-shortlist" aria-labelledby="shortlist-title" data-vacancy-assessment="{{ assessment_processing|yesno:'1,0' }}">
     <div class="rule-editor-heading vacancy-shortlist-heading">
         <div>
             <p class="eyebrow">Ranked shortlist</p>
@@ -57,12 +57,22 @@
         </div>
         {% if latest_match_run and latest_match_run_staleness.is_stale %}
             <form method="post" action="{% url 'matching:shortlist-generate' organization.slug vacancy.pk %}">{% csrf_token %}<button class="primary-button" type="submit">Update shortlist</button></form>
-        {% elif vacancy.status == "open" and latest_match_run and latest_match_entries %}
-            <form method="post" action="{% url 'operations:shortlist-assessment-batch-queue' organization.slug vacancy.pk latest_match_run.pk %}">{% csrf_token %}<button class="primary-button" type="submit">Assess shortlist with AI</button></form>
+        {% elif vacancy.status == "open" and latest_match_run and latest_match_entries and not assessment_job %}
+            <form method="post" action="{% url 'operations:shortlist-assessment-batch-queue' organization.slug vacancy.pk latest_match_run.pk %}">{% csrf_token %}<button class="primary-button" type="submit"{% if assessment_processing %} disabled{% endif %}>{% if assessment_processing %}Assessing candidates…{% else %}Assess shortlist with AI{% endif %}</button></form>
         {% elif vacancy.status == "open" and not latest_match_run and vacancy_candidate_count %}
             <form method="post" action="{% url 'matching:shortlist-generate' organization.slug vacancy.pk %}">{% csrf_token %}<button class="primary-button" type="submit">Create shortlist</button></form>
         {% endif %}
     </div>
+
+    {% if assessment_job %}
+        <div class="stale-result-callout" role="status" aria-live="polite">
+            <div>
+                {% if assessment_processing %}<strong>Assessing candidates · {{ assessment_finished }} of {{ assessment_total }} completed.</strong><p>Results update automatically. You can review candidates as their assessments become ready.</p>
+                {% else %}<strong>Assessment complete · {{ assessment_finished }} of {{ assessment_total }} processed.</strong><p>{% if assessment_exceptions %}{{ assessment_exceptions }} candidate{{ assessment_exceptions|pluralize }} need attention. Open processing details to inspect or retry.{% else %}Review each candidate below. After your last decision, you will return here.{% endif %}</p>{% endif %}
+                <a href="{% url 'operations:job-detail' organization.slug assessment_job.pk %}">Processing details{% if assessment_exceptions %} and retries{% endif %}</a>
+            </div>
+        </div>
+    {% endif %}
 
     {% if latest_match_run_staleness.is_stale %}<div class="stale-result-callout" role="alert"><div><strong>Candidate or vacancy details changed.</strong><p>This result remains available as history. Update it before continuing.</p></div></div>{% endif %}
 
@@ -96,8 +106,8 @@
                 <article class="vacancy-shortlist-row">
                     <div class="vacancy-shortlist-person"><span class="vacancy-rank">#{{ entry.rank }}</span><div><h3>{{ entry.candidate.full_name }}</h3><small>Confirmed and eligible</small></div></div>
                     <div class="vacancy-shortlist-signal"><span>Skill match</span><strong>{{ entry.score|floatformat:0 }}%</strong><small>{{ entry.matched_must_have }}/{{ entry.total_must_have }} required · {{ entry.matched_nice_to_have }}/{{ entry.total_nice_to_have }} useful</small></div>
-                    <div class="vacancy-shortlist-signal"><span>AI assessment</span>{% if entry.latest_assessment %}<strong>{{ entry.latest_assessment.score }}/100 · {{ entry.latest_assessment.get_traffic_light_display }}</strong><small>Ready for your decision</small>{% else %}<strong>Not assessed</strong><small>Use the bulk AI action above</small>{% endif %}</div>
-                    <div class="vacancy-shortlist-action">{% if not latest_match_run_staleness.is_stale %}{% if entry.latest_assessment %}<a class="primary-button" href="{% url 'matching:assessment-review-detail' organization.slug entry.latest_assessment.pk %}">Review match</a>{% else %}<a class="secondary-button" href="{% url 'candidates:candidate-detail' organization.slug entry.candidate.pk %}?vacancy={{ vacancy.pk }}">View candidate</a>{% endif %}{% endif %}</div>
+                    <div class="vacancy-shortlist-signal"><span>AI assessment</span>{% if entry.latest_assessment %}<strong>{{ entry.latest_assessment.score }}/100 · {{ entry.latest_assessment.get_traffic_light_display }}</strong><small>{% if entry.current_review_decision %}{{ entry.current_review_decision.get_decision_display }}{% else %}Ready for your decision{% endif %}</small>{% else %}{% if entry.assessment_task_status == "running" %}<strong>Assessing this candidate…</strong>{% elif entry.assessment_task_status == "queued" %}<strong>Waiting for assessment</strong>{% elif entry.assessment_task_status == "failed" or entry.assessment_task_status == "skipped" %}<strong>Assessment needs attention</strong><small>See processing details above</small>{% else %}<strong>Not assessed</strong><small>Use the bulk AI action above</small>{% endif %}{% endif %}</div>
+                    <div class="vacancy-shortlist-action">{% if not latest_match_run_staleness.is_stale %}{% if entry.latest_assessment %}<a class="primary-button" href="{% url 'matching:assessment-review-detail' organization.slug entry.latest_assessment.pk %}">{% if entry.current_review_decision %}View review{% else %}Review candidate{% endif %}</a>{% else %}<a class="secondary-button" href="{% url 'candidates:candidate-detail' organization.slug entry.candidate.pk %}?vacancy={{ vacancy.pk }}">View candidate</a>{% endif %}{% endif %}</div>
                     <details class="shortlist-detail-disclosure vacancy-score-details"><summary>Score details</summary>{% for item in entry.score_breakdown %}<p><strong>{{ item.skill_label }}</strong> · {% if item.matched %}matched{% else %}not recorded{% endif %} · {{ item.awarded_points }} / {{ item.possible_points }} points<br><small>{{ item.evidence|default:"No source evidence recorded" }}</small></p>{% empty %}<p>No normalized skill requirements were recorded.</p>{% endfor %}</details>
                 </article>
             {% endfor %}
@@ -156,4 +166,4 @@
 </div>
 {% endblock %}
 
-{% block scripts %}{% if requirements_confirmed %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'js/vacancy-assessment-progress.js' %}" defer></script>{% if requirements_confirmed %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}{% endblock %}

@@ -88,10 +88,9 @@ def shortlist_assessment_batch_queue(
     except ValidationError as error:
         messages.error(request, "; ".join(error.messages))
         return redirect(
-            "matching:shortlist-detail",
+            "vacancies:vacancy-detail",
             organization.slug,
             vacancy.pk,
-            run.pk,
         )
     messages.success(
         request,
@@ -101,7 +100,10 @@ def shortlist_assessment_batch_queue(
             else "The assessment job for this shortlist is already available."
         ),
     )
-    return redirect("operations:job-detail", organization.slug, result.job.pk)
+    vacancy_url = reverse(
+        "vacancies:vacancy-detail", args=[organization.slug, vacancy.pk]
+    )
+    return redirect(f"{vacancy_url}#shortlist-title")
 
 
 @login_required

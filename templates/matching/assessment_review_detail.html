@@ -12,7 +12,7 @@
     </div>
     <div class="button-row">
         <a class="secondary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ assessment.requirements.vacancy_id }}&amp;scope=pending">Back to review queue</a>
-        <a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug vacancy.pk %}">Open vacancy shortlist</a>
+        <a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug vacancy.pk %}">Back to vacancy</a>
     </div>
 </section>
 

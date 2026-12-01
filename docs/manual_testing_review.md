@@ -2465,3 +2465,34 @@ vacancy should retain its separate assessment. Earlier assessment URLs remain
 accessible. Installed-patch browser verification remains pending.
 
 Verification: full `uv run python scripts/check.py` passed with 724 tests, system/deployment/static checks, migration-drift detection, Ruff and dependency checks. Focused review/decision tests: 25 passed. Browser retest remains pending.
+
+
+### MT-061 — Review candidates from the vacancy
+
+The shortlist AI action returns to the vacancy instead of the job detail page.
+The vacancy shows durable assessment progress for its current shortlist run,
+updates the shortlist section every four seconds while tasks remain active,
+and presents each assessment as soon as it is saved. Candidate cards distinguish
+queued, running, failed/needs-attention, ready for decision and reviewed states.
+Reviewed candidates offer View review. Processing details links to the existing
+job screen for failures, retries and audit details. Navbar Reviews remains the
+cross-vacancy queue. No email behavior changes in this patch.
+
+Updates replace only the shortlist section; vacancy editing elsewhere is retained.
+Polling pauses in hidden tabs, during shortlist focus, expanded score details or
+text selection, and stops for terminal tasks. Network errors preserve visible
+results and retry later. Polling is read-only and never starts AI work.
+
+Existing decision navigation continues to the next pending, unchanged assessment
+within the same vacancy and returns to that vacancy when none remain. The review
+detail includes Back to vacancy. No migration is required.
+
+Manual acceptance (pending installed-patch browser check): start Assess shortlist
+with AI from a vacancy; remain there, watch waiting/running/completed states and
+review a ready candidate without visiting Jobs or Reviews. Make each decision;
+the next pending review should open, with the final decision returning to the
+vacancy and the reviewed cards showing their saved decisions. For failed tasks,
+open Processing details and retries, retry there, then return to the vacancy.
+Confirm an open vacancy edit form retains its values during progress updates.
+
+Verification: `uv run python scripts/check.py` passed Django/deployment/static and migration checks and all 726 tests. It then flagged one long redirect line; after splitting that expression without a behavior change, repository-wide Ruff lint/format and dependency checks passed. Focused background/review/decision suites passed 39 tests. Eight progress-script scenarios passed (active, terminal, hidden, expanded details, focus, selection, submit and network failure). Installed-patch browser acceptance remains pending.

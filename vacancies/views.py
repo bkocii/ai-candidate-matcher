@@ -20,6 +20,7 @@ from matching.services import (
     sync_structured_eligibility_rules,
 )
 from matching.staleness import assess_match_run_staleness
+from operations.models import BackgroundJob, BackgroundTask
 from organizations.models import ClientCompany, Organization
 from organizations.permissions import can_administer_organization
 from vacancies.ai_extraction import extract_vacancy_requirements
@@ -256,7 +257,9 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
     if latest_match_run is not None:
         latest_match_entries = list(
             latest_match_run.entries.select_related("candidate")
-            .prefetch_related("candidate__profile_versions", "assessments")
+            .prefetch_related(
+                "candidate__profile_versions", "assessments", "review_decisions"
+            )
             .order_by("rank", "id")
         )
         for entry in latest_match_entries:
@@ -269,6 +272,47 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
                 None,
             )
             entry.latest_assessment = next(iter(entry.assessments.all()), None)
+            latest_decision = next(iter(entry.review_decisions.all()), None)
+            entry.current_review_decision = (
+                latest_decision
+                if latest_decision
+                and entry.latest_assessment
+                and latest_decision.assessment_id == entry.latest_assessment.pk
+                else None
+            )
+    assessment_job = None
+    assessment_processing = False
+    assessment_finished = 0
+    assessment_total = 0
+    assessment_exceptions = 0
+    if latest_match_run is not None:
+        assessment_job = (
+            BackgroundJob.objects.for_organization(organization)
+            .filter(
+                workflow=BackgroundJob.Workflow.SHORTLIST_ASSESSMENT_BATCH,
+                scope_type=BackgroundJob.ScopeType.MATCH_RUN,
+                scope_id=latest_match_run.pk,
+            )
+            .first()
+        )
+    if assessment_job is not None:
+        tasks = list(assessment_job.tasks.all())
+        assessment_total = len(tasks)
+        active_states = {BackgroundTask.Status.QUEUED, BackgroundTask.Status.RUNNING}
+        assessment_finished = sum(task.status not in active_states for task in tasks)
+        assessment_exceptions = sum(
+            task.status in {BackgroundTask.Status.FAILED, BackgroundTask.Status.SKIPPED}
+            for task in tasks
+        )
+        assessment_processing = any(task.status in active_states for task in tasks)
+        tasks_by_entry = {
+            task.target_id: task
+            for task in tasks
+            if task.target_type == BackgroundTask.TargetType.SHORTLIST_ENTRY
+        }
+        for entry in latest_match_entries:
+            task = tasks_by_entry.get(entry.pk)
+            entry.assessment_task_status = task.status if task else ""
     candidate_attention = []
     if current_requirements is not None:
         filter_report = filter_candidates(
@@ -345,6 +389,11 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
             "latest_match_run": latest_match_run,
             "latest_match_run_staleness": latest_match_run_staleness,
             "latest_match_entries": latest_match_entries,
+            "assessment_job": assessment_job,
+            "assessment_processing": assessment_processing,
+            "assessment_finished": assessment_finished,
+            "assessment_total": assessment_total,
+            "assessment_exceptions": assessment_exceptions,
             "candidate_attention": candidate_attention,
             "historical_match_runs": historical_match_runs,
             "draft": draft,

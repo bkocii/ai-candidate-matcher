@@ -473,3 +473,68 @@ def test_worker_burst_reports_only_safe_task_identifiers(monkeypatch, capsys):
     assert f"Processed task {task.pk}: succeeded." in output
     assert "arta@example.test" not in output
     assert "Arta Krasniqi" not in output
+
+
+def test_vacancy_assessment_stays_in_place_and_updates_results(client):
+    user, organization, _, _, _, vacancy, run, _ = make_match_workspace()
+    client.force_login(user)
+    vacancy_url = reverse(
+        "vacancies:vacancy-detail", args=[organization.slug, vacancy.pk]
+    )
+    response = client.post(
+        reverse(
+            "operations:shortlist-assessment-batch-queue",
+            args=[organization.slug, vacancy.pk, run.pk],
+        )
+    )
+    assert response.url == f"{vacancy_url}#shortlist-title"
+    job = BackgroundJob.objects.get(scope_id=run.pk)
+    response = client.get(vacancy_url)
+    content = response.content.decode()
+    assert response.context["assessment_processing"] is True
+    assert 'data-vacancy-assessment="1"' in content
+    assert "0 of 1 completed" in content
+    assert "Waiting for assessment" in content
+    assert "vacancy-assessment-progress.js" in content
+    assert "Processing details" in content
+    assert "Assess shortlist with AI" not in content
+
+    job.tasks.update(status=BackgroundTask.Status.RUNNING)
+    assert "Assessing this candidate" in client.get(vacancy_url).content.decode()
+    job.tasks.update(status=BackgroundTask.Status.QUEUED)
+    process_next_background_task(job_id=job.pk, gateway=ConfiguredAssessmentGateway())
+    response = client.get(vacancy_url)
+    content = response.content.decode()
+    assert response.context["assessment_processing"] is False
+    assert 'data-vacancy-assessment="0"' in content
+    assert "1 of 1 processed" in content
+    assert "Review candidate" in content
+    entry = response.context["latest_match_entries"][0]
+    review_url = reverse(
+        "matching:assessment-review-detail",
+        args=[organization.slug, entry.latest_assessment.pk],
+    )
+    assert review_url in content
+    response = client.post(
+        reverse(
+            "matching:assessment-review-decide",
+            args=[organization.slug, entry.latest_assessment.pk],
+        ),
+        {"decision": "approved", "notes": ""},
+    )
+    assert response.url == vacancy_url
+    assert "View review" in client.get(vacancy_url).content.decode()
+
+
+def test_vacancy_assessment_failure_links_to_retry_details(client):
+    user, organization, _, _, _, vacancy, run, _ = make_match_workspace()
+    job = queue_shortlist_assessment_batch(run=run, user=user).job
+    job.tasks.update(status=BackgroundTask.Status.FAILED)
+    client.force_login(user)
+    response = client.get(
+        reverse("vacancies:vacancy-detail", args=[organization.slug, vacancy.pk])
+    )
+    assert response.context["assessment_processing"] is False
+    assert response.context["assessment_exceptions"] == 1
+    assert "Assessment needs attention" in response.content.decode()
+    assert "Processing details and retries" in response.content.decode()
