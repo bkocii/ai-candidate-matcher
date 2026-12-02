@@ -7,7 +7,11 @@ from accounts.models import User
 from candidates.models import Candidate, CandidateProfile
 from matching.evaluation import evaluate_candidate_constraints
 from matching.models import MatchAssessment, ReviewDecision, ShortlistEntry
-from matching.staleness import assess_match_run_staleness
+from matching.staleness import (
+    assess_match_run_staleness,
+    candidate_input_signature,
+    requirements_input_signature,
+)
 from organizations.permissions import require_organization_object_access
 
 
@@ -46,8 +50,11 @@ def assess_review_decision_eligibility(
         )
 
     latest_assessment = (
-        MatchAssessment.objects.filter(shortlist_entry=entry)
-        .order_by("-version", "-created_at", "-id")
+        MatchAssessment.objects.filter(
+            shortlist_entry__candidate=candidate,
+            requirements__vacancy=entry.match_run.vacancy,
+        )
+        .order_by("-created_at", "-id")
         .first()
     )
     if latest_assessment is None or latest_assessment.pk != assessment.pk:
@@ -85,7 +92,13 @@ def assess_review_decision_eligibility(
         )
 
     staleness = assess_match_run_staleness(run=entry.match_run, user=user)
-    if staleness.is_stale:
+    from matching.vacancy_reviews import vacancy_decision_states
+
+    state = vacancy_decision_states(vacancy=entry.match_run.vacancy).get(candidate.pk)
+    preserved_decision = bool(
+        state and not state.changed and state.decision.assessment_id == assessment.pk
+    )
+    if staleness.is_stale and not preserved_decision:
         return ReviewDecisionEligibility(
             False,
             "The shortlist inputs changed. Generate a current shortlist and "
@@ -138,5 +151,9 @@ def record_review_decision(
         version=version,
         decision=decision,
         notes=notes,
+        candidate_input_signature=candidate_input_signature([entry.candidate]),
+        requirements_input_signature=requirements_input_signature(
+            entry.match_run.requirements
+        ),
         created_by=user,
     )

@@ -1327,3 +1327,80 @@ the next pending review should open, with the final decision returning to the
 vacancy and the reviewed cards showing their saved decisions. For failed tasks,
 open Processing details and retries, retry there, then return to the vacancy.
 Confirm an open vacancy edit form retains its values during progress updates.
+
+
+### MT-062 — Decision validation beside the action
+
+Invalid decision submissions render the existing review workspace with the bound
+form. Missing reject/revisit reasons appear beside the note field with alert
+semantics. The page focuses and scrolls to the decision section; entered notes
+are preserved, and a Change decision disclosure stays open after validation
+errors. Service validation errors also appear within the decision section.
+Validation does not save a decision or advance to another candidate.
+
+The redundant global Decision version ... recorded as ... banner is removed.
+The final Review complete for the current candidate list message remains, as
+does the existing previous-decision confirmation on the next candidate. No
+email, matching policy or schema changes.
+
+Manual acceptance (pending browser retest): Reject and Revisit later with no
+reason should show the error inside Your decision without scrolling to the top.
+Enter a reason and submit to continue. Try an invalid change to an existing
+decision and verify its editor remains open with entered text preserved. After
+the last decision, the vacancy should show only the review-complete notice.
+
+
+### MT-063 — Vacancy candidate status tabs and decisions across shortlist runs
+
+Approved scope: step one of the vacancy review/email plan only. The main vacancy
+workspace now uses To review (default), Approved, Revisit later and Rejected
+candidate tabs with counts. These are vacancy-specific decisions, not global
+candidate statuses. Existing collapsed vacancy management/details remain below.
+Finished assessment progress is a compact line; live/failure progress retains its
+callout. Decided candidates are retained even when outside a later ranked top-N.
+
+Immutable decisions now store fingerprints of the candidate and confirmed
+requirements reviewed. Rebuilding a shortlist, adding another CV, or changing
+relative rank does not invalidate an unchanged candidate's decision. Assessment
+batches omit candidates with current decisions. Changed candidate facts,
+confirmed requirements or a newly generated assessment return that candidate to
+To review with the previous decision and assessment still accessible. Old
+assessment URLs cannot record decisions when a newer assessment exists for the
+same candidate/vacancy. Changing an unchanged historical decision remains possible
+when only other candidates were added. Navbar Reviews uses the same currentness
+boundary and does not falsely report roster-only changes as changed evidence for
+an already decided candidate. No historical assessment/decision is copied/deleted.
+
+Migration 0010 adds the two immutable signature fields. It freezes the v3 hashing
+implementation and backfills existing decisions only if the original run's
+candidate roster (using association timestamps), facts and requirement signature
+can still be verified against its recorded hashes. Unverifiable legacy decisions
+remain stored and visibly require review; signatures are never guessed. Run
+`uv run python manage.py migrate` before using this patch. No AI/provider calls
+run during migration. Email preparation/sending remains deferred until this
+step is confirmed.
+
+Manual acceptance (installed-patch browser retest pending): decide candidates as
+approved/rejected/revisit; they leave To review and appear in their status tab.
+Add and confirm another CV; prior decisions/counts persist, and Assess shortlist
+queues only candidates without a current decision. Review the new candidate and
+return to the vacancy. Change an existing profile or confirm new requirements;
+that candidate returns to To review labelled Changed since decision, with a link
+to their previous decision. A new assessment and decision replace the active
+review state without deleting history. Check both desktop and narrow widths;
+tabs should wrap without introducing a sidebar or horizontal page scrolling.
+
+
+### MT-064 — Current shortlist ranks and previous-decision spacing
+
+Vacancy candidate rows explicitly distinguish entries in the current shortlist
+from decisions retained only from history. Current entries show their actual rank
+in every status tab, including candidates returned to review after changed inputs.
+History-only rows show no old rank. Changed-since-decision status uses Previously
+approved/rejected/marked for revisit, with View previous decision on a separate,
+spaced line. This is presentation only; no scoring, decisions or schema changes.
+
+Manual retest (browser pending): change requirements after deciding candidates;
+all returned candidates in the new shortlist should show current rank badges,
+just like new CVs. Previous-decision links should start on their own line. A
+candidate retained only from an older shortlist must have no rank badge.

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.core.exceptions import PermissionDenied
 from django.db.models import OuterRef, Prefetch, Subquery
@@ -27,6 +27,7 @@ class AssessmentReviewItem:
     uncertainty_count: int
     profile_ambiguity_count: int
     latest_decision: ReviewDecision | None
+    decision_inputs_changed: bool | None = None
 
     @property
     def role_seniority_review_count(self) -> int:
@@ -41,6 +42,8 @@ class AssessmentReviewItem:
 
     @property
     def inputs_changed(self) -> bool:
+        if self.decision_inputs_changed is not None:
+            return self.decision_inputs_changed
         return self.staleness.is_stale or self.profile_changed
 
     @property
@@ -251,6 +254,9 @@ def build_assessment_review_queue(
     assessments = _latest_assessments(organization)
     if vacancy is not None:
         assessments = assessments.filter(requirements__vacancy=vacancy)
+    from matching.vacancy_reviews import vacancy_decision_states
+
+    decision_states_by_vacancy = {}
     staleness_by_run: dict[int, MatchRunStaleness] = {}
     items: list[AssessmentReviewItem] = []
     for assessment in assessments:
@@ -259,13 +265,27 @@ def build_assessment_review_queue(
         latest_decision = decision_history[0] if decision_history else None
         if run.pk not in staleness_by_run:
             staleness_by_run[run.pk] = assess_match_run_staleness(run=run, user=user)
-        items.append(
-            _review_item(
-                assessment,
-                staleness=staleness_by_run[run.pk],
-                latest_decision=latest_decision,
+        review_vacancy = assessment.requirements.vacancy
+        if review_vacancy.pk not in decision_states_by_vacancy:
+            decision_states_by_vacancy[review_vacancy.pk] = vacancy_decision_states(
+                vacancy=review_vacancy
             )
+        state = decision_states_by_vacancy[review_vacancy.pk].get(
+            assessment.shortlist_entry.candidate_id
         )
+        if state and not state.changed:
+            current_profile_id = assessment.current_profile_id
+            assessment = state.decision.assessment
+            assessment.current_profile_id = current_profile_id
+            latest_decision = state.decision
+        item = _review_item(
+            assessment,
+            staleness=staleness_by_run[run.pk],
+            latest_decision=latest_decision,
+        )
+        if state and state.decision.assessment_id == assessment.pk:
+            item = replace(item, decision_inputs_changed=state.changed)
+        items.append(item)
 
     items.sort(key=lambda item: item.priority)
     attention_count = sum(item.needs_attention for item in items)
@@ -332,7 +352,7 @@ def build_assessment_review_item(
         .order_by("-version", "-created_at", "-id")
         .first()
     )
-    return _review_item(
+    item = _review_item(
         assessment,
         staleness=assess_match_run_staleness(
             run=assessment.shortlist_entry.match_run,
@@ -340,3 +360,11 @@ def build_assessment_review_item(
         ),
         latest_decision=latest_decision,
     )
+    from matching.vacancy_reviews import vacancy_decision_states
+
+    state = vacancy_decision_states(vacancy=assessment.requirements.vacancy).get(
+        assessment.shortlist_entry.candidate_id
+    )
+    if state and state.decision.assessment_id == assessment.pk:
+        item = replace(item, decision_inputs_changed=state.changed)
+    return item

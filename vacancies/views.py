@@ -20,6 +20,7 @@ from matching.services import (
     sync_structured_eligibility_rules,
 )
 from matching.staleness import assess_match_run_staleness
+from matching.vacancy_reviews import vacancy_decision_states
 from operations.models import BackgroundJob, BackgroundTask
 from organizations.models import ClientCompany, Organization
 from organizations.permissions import can_administer_organization
@@ -280,6 +281,47 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
                 and latest_decision.assessment_id == entry.latest_assessment.pk
                 else None
             )
+    decision_states = vacancy_decision_states(vacancy=vacancy)
+    review_groups = {"pending": [], "approved": [], "revisit": [], "rejected": []}
+    seen_candidates = set()
+    for entry in latest_match_entries:
+        entry.is_current_shortlist_entry = True
+        seen_candidates.add(entry.candidate_id)
+        state = decision_states.get(entry.candidate_id)
+        entry.previous_review_decision = state.decision if state else None
+        entry.changed_since_decision = bool(state and state.changed)
+        if state and not state.changed:
+            entry.current_review_decision = state.decision
+            entry.latest_assessment = state.decision.assessment
+            review_groups[state.decision.decision].append(entry)
+        else:
+            review_groups["pending"].append(entry)
+    # A decided candidate remains visible even after falling outside the top-N
+    # shortlist. The old rank is not presented as a current ranking.
+    for candidate_id, state in decision_states.items():
+        if candidate_id in seen_candidates:
+            continue
+        entry = state.decision.shortlist_entry
+        entry.is_current_shortlist_entry = False
+        entry.previous_review_decision = state.decision
+        entry.changed_since_decision = state.changed
+        entry.current_review_decision = None if state.changed else state.decision
+        entry.latest_assessment = state.decision.assessment
+        review_groups["pending" if state.changed else state.decision.decision].append(
+            entry
+        )
+    review_scope = request.GET.get("candidates", "pending")
+    if review_scope not in review_groups:
+        review_scope = "pending"
+    candidate_review_tabs = [
+        {"key": key, "label": label, "count": len(review_groups[key])}
+        for key, label in [
+            ("pending", "To review"),
+            ("approved", "Approved"),
+            ("revisit", "Revisit later"),
+            ("rejected", "Rejected"),
+        ]
+    ]
     assessment_job = None
     assessment_processing = False
     assessment_finished = 0
@@ -389,6 +431,10 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
             "latest_match_run": latest_match_run,
             "latest_match_run_staleness": latest_match_run_staleness,
             "latest_match_entries": latest_match_entries,
+            "visible_review_entries": review_groups[review_scope],
+            "candidate_review_tabs": candidate_review_tabs,
+            "candidate_review_scope": review_scope,
+            "pending_review_count": len(review_groups["pending"]),
             "assessment_job": assessment_job,
             "assessment_processing": assessment_processing,
             "assessment_finished": assessment_finished,

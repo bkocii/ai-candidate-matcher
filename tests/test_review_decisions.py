@@ -195,7 +195,7 @@ def test_recruiter_records_individual_decision_and_queue_updates(client):
     )
     assert post_response.status_code == 200
     assert post_response.redirect_chain == [(expected_vacancy_url, 302)]
-    assert "Decision version 1 was recorded as approve" in content
+    assert "Decision version" not in content
     assert "Review complete for the current candidate list" in content
     assert detail_url(organization, assessment) not in exception_queue.content.decode()
     assert "No candidates in this view" in pending_queue.content.decode()
@@ -268,9 +268,16 @@ def test_reject_and_revisit_require_a_reason(client, decision_value):
         follow=True,
     )
 
-    assert "Choose a decision and add a reason when rejecting or revisiting" in (
-        response.content.decode()
+    content = response.content.decode()
+    assert response.status_code == 200
+    assert not response.redirect_chain
+    assert "Add a short reason for this decision." in content
+    assert content.index('id="decision-section"') < content.index(
+        "Add a short reason for this decision."
     )
+    assert 'data-page-focus tabindex="-1"' in content
+    assert "confirmation-focus.js" in content
+    assert response.context["decision_form"].is_bound
     assert not ReviewDecision.objects.exists()
 
 
@@ -434,3 +441,26 @@ def test_candidate_deletion_removes_decisions_with_private_match_history(
     delete_candidate(candidate=candidate, user=user)
 
     assert ReviewDecision.objects.count() == 0
+
+
+def test_invalid_changed_decision_keeps_editor_open_and_note(client):
+    user, organization, _, _, profile, _, _, entry = make_workspace()
+    assessment = create_assessment(user, profile, entry)
+    record_review_decision(
+        assessment=assessment,
+        user=user,
+        decision=ReviewDecision.Decision.APPROVED,
+        notes="Reviewed evidence",
+    )
+    client.force_login(user)
+    note = "Follow up " * 230
+    response = client.post(
+        decision_url(organization, assessment),
+        {"decision": "revisit", "notes": note},
+    )
+    content = response.content.decode()
+    assert response.status_code == 200
+    assert '<details class="change-decision" open>' in content
+    assert response.context["decision_form"]["notes"].value() == note
+    assert response.context["decision_form"].errors["notes"]
+    assert ReviewDecision.objects.count() == 1

@@ -207,7 +207,14 @@ def queue_shortlist_assessment_batch(*, run: MatchRun, user: User) -> QueueResul
             "This shortlist is stale. Generate a current shortlist before queuing "
             "assessments."
         )
-    entry_ids = list(run.entries.order_by("rank", "id").values_list("id", flat=True))
+    from matching.vacancy_reviews import vacancy_decision_states
+
+    states = vacancy_decision_states(vacancy=run.vacancy)
+    entry_ids = [
+        entry.pk
+        for entry in run.entries.order_by("rank", "id")
+        if entry.candidate_id not in states or states[entry.candidate_id].changed
+    ]
     if not entry_ids:
         raise ValidationError("This shortlist has no candidates to assess.")
     key = _idempotency_key(

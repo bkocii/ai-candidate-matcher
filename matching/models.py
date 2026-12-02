@@ -1098,6 +1098,8 @@ class ReviewDecision(models.Model):
     version = models.PositiveIntegerField()
     decision = models.CharField(max_length=20, choices=Decision.choices)
     notes = models.TextField(validators=[MaxLengthValidator(2_000)])
+    candidate_input_signature = models.CharField(max_length=64, blank=True)
+    requirements_input_signature = models.CharField(max_length=64, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -1138,6 +1140,8 @@ class ReviewDecision(models.Model):
             "version",
             "decision",
             "notes",
+            "candidate_input_signature",
+            "requirements_input_signature",
             "created_by_id",
         )
         return any(

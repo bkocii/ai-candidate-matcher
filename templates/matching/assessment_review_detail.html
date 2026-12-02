@@ -155,9 +155,10 @@
         </div>
     </div>
 
-    <aside class="decision-surface" id="decision-section" aria-labelledby="decision-title">
+    <aside class="decision-surface" id="decision-section" aria-labelledby="decision-title"{% if decision_form.errors %} data-page-focus tabindex="-1"{% endif %}>
         <p class="eyebrow">Human-controlled decision</p>
         <h2 id="decision-title">Your decision</h2>
+        {% if decision_form.non_field_errors %}<div class="form-error" role="alert">{{ decision_form.non_field_errors }}</div>{% endif %}
         <p class="section-note">Saved with this assessment; later changes create a new version.</p>
         {% if current_decision %}
             <article class="current-decision-card">
@@ -169,7 +170,7 @@
                 <small>{{ current_decision.created_by.get_username }} · {{ current_decision.created_at|date:"Y-m-d H:i" }}</small>
             </article>
             {% if decision_eligibility.can_record %}
-                <details class="change-decision">
+                <details class="change-decision"{% if decision_form.errors %} open{% endif %}>
                     <summary>Change decision</summary>
                     <div>
                         <p><strong>This creates decision v{{ current_decision.version|add:"1" }}.</strong> The current version remains in the audit history.</p>
@@ -243,5 +244,5 @@
 {% endblock %}
 
 {% block scripts %}
-    {% if assessment_created or decision_saved %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}
+    {% if assessment_created or decision_saved or decision_form.errors %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}
 {% endblock %}

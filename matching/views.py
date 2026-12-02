@@ -545,6 +545,8 @@ def assessment_review_detail(
     request,
     organization_slug: str,
     assessment_id: int,
+    *,
+    decision_form: ReviewDecisionForm | None = None,
 ):
     organization = get_object_or_404(
         Organization.objects.visible_to(request.user),
@@ -634,7 +636,9 @@ def assessment_review_detail(
             "assessment_history": assessment_history,
             "decision_history": decision_history,
             "decision_eligibility": decision_eligibility,
-            "decision_form": ReviewDecisionForm(),
+            "decision_form": (
+                decision_form if decision_form is not None else ReviewDecisionForm()
+            ),
             "latest_decision": latest_decision,
             "current_decision": current_decision,
             "decision_saved": decision_saved,
@@ -678,12 +682,7 @@ def assessment_review_decide(
     )
     form = ReviewDecisionForm(request.POST)
     saved_decision = None
-    if not form.is_valid():
-        messages.error(
-            request,
-            "Choose a decision and add a reason when rejecting or revisiting.",
-        )
-    else:
+    if form.is_valid():
         try:
             decision = record_review_decision(
                 assessment=assessment,
@@ -692,18 +691,9 @@ def assessment_review_decide(
                 notes=form.cleaned_data["notes"],
             )
         except ValidationError as error:
-            messages.error(request, "; ".join(error.messages))
+            form.add_error(None, error)
         else:
             saved_decision = decision
-            messages.success(
-                request,
-                f"Decision version {decision.version} was recorded as "
-                f"{decision.get_decision_display().lower()}.",
-            )
-    detail_url = reverse(
-        "matching:assessment-review-detail",
-        args=[organization.slug, assessment.pk],
-    )
     if saved_decision is not None:
         queue = build_assessment_review_queue(
             organization=organization,
@@ -732,4 +722,9 @@ def assessment_review_decide(
             organization_slug=organization.slug,
             vacancy_id=assessment.requirements.vacancy_id,
         )
-    return redirect(f"{detail_url}#decision-section")
+    return assessment_review_detail(
+        request,
+        organization_slug,
+        assessment_id,
+        decision_form=form,
+    )

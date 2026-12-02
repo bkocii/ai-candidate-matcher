@@ -5189,3 +5189,9 @@ tbody tr:last-child td {
         flex-direction: column;
     }
 }
+
+
+.vacancy-shortlist-person .previous-decision-link {
+    display: block;
+    margin-top: 4px;
+}

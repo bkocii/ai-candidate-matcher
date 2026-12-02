@@ -336,3 +336,44 @@ Implementation note: the first controlled policy covers explicit Python and
 Django developer/development wording. Unknown terms remain separate. No AI
 fallback was required for this deterministic correction; unresolved semantic
 suggestions remain optional future work and cannot override a hard constraint.
+
+
+### MT-063 — Vacancy candidate status tabs and decisions across shortlist runs
+
+Approved scope: step one of the vacancy review/email plan only. The main vacancy
+workspace now uses To review (default), Approved, Revisit later and Rejected
+candidate tabs with counts. These are vacancy-specific decisions, not global
+candidate statuses. Existing collapsed vacancy management/details remain below.
+Finished assessment progress is a compact line; live/failure progress retains its
+callout. Decided candidates are retained even when outside a later ranked top-N.
+
+Immutable decisions now store fingerprints of the candidate and confirmed
+requirements reviewed. Rebuilding a shortlist, adding another CV, or changing
+relative rank does not invalidate an unchanged candidate's decision. Assessment
+batches omit candidates with current decisions. Changed candidate facts,
+confirmed requirements or a newly generated assessment return that candidate to
+To review with the previous decision and assessment still accessible. Old
+assessment URLs cannot record decisions when a newer assessment exists for the
+same candidate/vacancy. Changing an unchanged historical decision remains possible
+when only other candidates were added. Navbar Reviews uses the same currentness
+boundary and does not falsely report roster-only changes as changed evidence for
+an already decided candidate. No historical assessment/decision is copied/deleted.
+
+Migration 0010 adds the two immutable signature fields. It freezes the v3 hashing
+implementation and backfills existing decisions only if the original run's
+candidate roster (using association timestamps), facts and requirement signature
+can still be verified against its recorded hashes. Unverifiable legacy decisions
+remain stored and visibly require review; signatures are never guessed. Run
+`uv run python manage.py migrate` before using this patch. No AI/provider calls
+run during migration. Email preparation/sending remains deferred until this
+step is confirmed.
+
+Manual acceptance (installed-patch browser retest pending): decide candidates as
+approved/rejected/revisit; they leave To review and appear in their status tab.
+Add and confirm another CV; prior decisions/counts persist, and Assess shortlist
+queues only candidates without a current decision. Review the new candidate and
+return to the vacancy. Change an existing profile or confirm new requirements;
+that candidate returns to To review labelled Changed since decision, with a link
+to their previous decision. A new assessment and decision replace the active
+review state without deleting history. Check both desktop and narrow widths;
+tabs should wrap without introducing a sidebar or horizontal page scrolling.
