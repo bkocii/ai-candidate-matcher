@@ -247,3 +247,65 @@ completed on 2026-09-26.
 ## Release gate
 
 Do not call the product production-ready until Sprints 1–7 pass their acceptance criteria and a privacy/security review is complete.
+
+
+## MT-072 — Gmail local self-test (2026-12-03)
+
+User selected Gmail and created Web OAuth credentials. Implemented the approved
+first test only: development opt-in `/organizations/<slug>/emails/gmail-test/`,
+session/user/organization-bound OAuth state with PKCE and ten-minute expiry,
+verified Google email identity, encrypted short-lived access token in database
+session, and explicit fixed-message self-send. Callback is
+`http://127.0.0.1:8000/integrations/gmail/callback/`. No candidate data is used;
+connecting never sends. No refresh token is retained, no candidate/bulk send or
+shared sender settings are enabled, and production always returns 404. No
+provider secrets are included in this patch. See `docs/gmail_test_setup.md` for
+local `.env`, Google Data Access/test user/callback configuration and retest.
+The local smoke test consumes its send action before I/O, never automatically
+retries, and distinguishes provider acceptance from inbox delivery. Concurrent
+production sending/idempotency remains future work. No schema migration.
+
+Verification: provider-free focused coverage added; full gate result recorded
+below. Live OAuth consent and self-email receipt require the user's private
+credentials on their local installation and are pending.
+
+Full `uv run python scripts/check.py` passed: 759 tests, Django/system/deployment/static, migration drift, Ruff and dependency compatibility. Real OAuth library PKCE URL smoke check also passed without network. Live Gmail connection/inbox retest pending.
+
+
+## MT-074 — Organization Gmail and explicit individual sending (2026-12-03)
+
+User confirmed Gmail self-test authorization and receipt and approved the next
+milestone. Adds one administrator-managed shared Gmail account per organization,
+PKCE/offline authorization, separately encrypted refresh/access credentials,
+automatic access-token renewal, reconnect/disconnect and content-free account
+audit. All active organization recruiters may use this sender, as explicitly
+stated before connection. New routes: `/organizations/<slug>/email-accounts/`
+and `/integrations/gmail/account/callback/`.
+
+Each saved draft offers **Review and send with Gmail** to a dedicated exact
+sender/recipient/content confirmation page. Only explicit POST approves and
+sends. Signed ten-minute confirmation binds tenant/actor/content/recipient/mailbox
+generation. Current draft/decision/eligibility/contact/membership are rechecked
+before claim and again after refresh. A durable unique decision claim prevents
+repeat/concurrent sends across draft revisions. No automatic provider replay,
+retry, bulk send, inbox reading or automatic outreach. Gmail acceptance, explicit
+failure and uncertain outcomes remain distinct; a crash leaves an unresolved
+claim that blocks duplicates. All attempts, including failures, currently block
+resend until a later safe retry/reconciliation feature. Original sent content is
+retained when later draft versions are viewed. Manual external handoffs warn of
+possible earlier use. Existing email-app/copy/export remains available.
+
+Migration `outreach.0004` adds account, account event and delivery records. New
+GMAIL settings and stable separate Fernet key are required; no credentials are
+included. Google Cloud gets an additional callback; old self-test sessions are
+not migrated. See `docs/gmail_setup.md` for setup, limitations and manual cases.
+The standalone test remains development-only. Persistent production connections
+require valid HTTPS configuration and Google public-use requirements. Google
+Testing authorizations may expire after seven days despite token refresh.
+
+Verification: full `uv run python scripts/check.py` passed with 787 tests,
+including 27 new Gmail delivery cases, plus Django/system/deployment/static,
+migration drift, Ruff and dependency compatibility checks.
+Persistent browser/OAuth/recipient retest
+pending on the user's private local installation. No live candidate email was
+sent during implementation.

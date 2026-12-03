@@ -10,7 +10,7 @@
         <h1 id="outreach-draft-title">Review email for {{ candidate.full_name }}</h1>
         <p class="lede">Draft v{{ draft.version }} · {{ draft.get_creation_method_display }} · decision v{{ draft.review_decision.version }} · {{ draft.created_by.get_username }} · {{ draft.created_at|date:"Y-m-d H:i" }}</p>
     </div>
-    <a class="secondary-button" href="{% url 'matching:assessment-review-detail' organization.slug draft.review_decision.assessment.pk %}">Back to assessment review</a>
+    <div class="button-row"><a class="secondary-button" href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}">Back to vacancy emails</a><a class="secondary-button" href="{% url 'matching:assessment-review-detail' organization.slug draft.review_decision.assessment.pk %}">Back to assessment review</a></div>
 </section>
 
 {% if composer_focus %}
@@ -18,11 +18,13 @@
         <div>
             <p class="eyebrow">Email ready for review</p>
             <h2 id="email-ready-title">Check the recipient and wording</h2>
-            <p>Nothing has been sent. Opening, copying, or exporting this exact saved version is the final recruiter-controlled action.</p>
+            <p>Review the saved version, then choose a final action below. Sending with Gmail requires a separate recipient and message confirmation.</p>
         </div>
         <a class="primary-button" href="#email-composer">Review email</a>
     </section>
 {% endif %}
+
+{% if not edit_eligibility.can_proceed %}<section class="stale-result-callout" role="alert"><div><strong>Historical email — not available for use</strong><p>{{ edit_eligibility.reason }}</p><p>Review current eligibility and record a new decision before preparing another email.</p></div></section>{% endif %}
 
 <section class="outreach-composer" id="email-composer" aria-labelledby="email-composer-title">
     <header class="outreach-composer-header">
@@ -30,7 +32,7 @@
             <p class="eyebrow">Email composer</p>
             <h2 id="email-composer-title">Recipient and message</h2>
         </div>
-        {% if approval %}<span class="review-badge review-badge-routine">Exact version approved</span>{% else %}<span class="review-badge">Review required</span>{% endif %}
+        {% if not edit_eligibility.can_proceed %}<span class="review-badge">Historical email</span>{% elif approval %}<span class="review-badge review-badge-routine">Exact version approved</span>{% else %}<span class="review-badge">Review required</span>{% endif %}
     </header>
 
     <div class="outreach-recipient-row">
@@ -107,9 +109,12 @@
         <div>
             <p class="eyebrow">Final action</p>
             <h3 id="outreach-final-action-title">Use this exact saved email</h3>
-            <p>Each action rechecks the decision and contact basis, approves draft v{{ draft.version }}, and records the recruiter and time. Opening an email app does not confirm delivery.</p>
+            <p>Each final action rechecks the decision and contact basis, approves the saved version, and records the recruiter and time. Gmail sending has a separate confirmation page. Opening an email app does not confirm delivery.</p>
             <p id="outreach-action-status" class="section-note" role="status" aria-live="polite"></p>
         </div>
+        {% if gmail_enabled or gmail_delivery %}
+        <form method="get" action="{% url 'outreach:gmail-send' organization.slug draft.pk %}"><button class="primary-button" data-external-action type="submit">{% if gmail_delivery %}View Gmail send record{% else %}Review and send with Gmail{% endif %}</button></form>
+        {% endif %}
         {% if email_app_eligibility.can_proceed %}
             <form id="outreach-email-app-form" method="post" action="{% url 'outreach:outreach-draft-email-app' organization.slug draft.pk %}">
                 {% csrf_token %}

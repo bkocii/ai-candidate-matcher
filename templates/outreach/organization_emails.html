@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Prepare emails | {{ organization.name }}{% endblock %}
+{% block content %}
+<section class="page-heading action-heading"><div><p class="eyebrow">Candidate emails</p><h1>Choose a vacancy</h1><p class="lede">Choose a vacancy to prepare current emails or inspect email history.</p></div><a class="secondary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}">Back to Reviews</a></section>
+<p><a class="secondary-button" href="{% url 'outreach:email-accounts' organization.slug %}">Email accounts</a></p>
+<section class="report-section">{% for vacancy in email_vacancies %}<p><a href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}">{{ vacancy.title }}</a></p>{% empty %}<p>No vacancies have candidate decisions yet. Review candidates first.</p>{% endfor %}</section>
+{% endblock %}

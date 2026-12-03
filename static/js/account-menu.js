@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
-    const menus = document.querySelectorAll(".account-menu");
+    const menus = document.querySelectorAll(".account-menu, .candidate-more-actions");
 
     document.addEventListener("click", (event) => {
         menus.forEach((menu) => {

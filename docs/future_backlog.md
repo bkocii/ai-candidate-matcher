@@ -57,3 +57,11 @@ MT-058 additionally resolves the observed hotel reception/front-desk synonym
 duplication through controlled canonical aliases and one scoring weight. Broader
 non-synonymous alternatives and executable work-arrangement requirements remain
 separate future work.
+
+
+### Email follow-up after MT-074 acceptance
+
+Bulk exact-draft sends, safe retry for confirmed pre-send/provider rejection,
+manual reconciliation of ambiguous or interrupted attempts, per-recruiter sender
+grants/personal accounts, and additional providers remain separate follow-up
+work. Do not bypass a unique decision claim by making a replacement decision.

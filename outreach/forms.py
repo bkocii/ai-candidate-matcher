@@ -1,4 +1,5 @@
 import re
+from copy import deepcopy
 
 from django import forms
 
@@ -82,3 +83,24 @@ class OutreachDraftApprovalForm(forms.Form):
         if not notes:
             raise forms.ValidationError("Record final approval notes.")
         return notes
+
+
+class VacancyEmailPreparationForm(forms.Form):
+    decisions = forms.MultipleChoiceField(
+        choices=(), label="Candidates", widget=forms.CheckboxSelectMultiple
+    )
+    candidate_facing_guidance = deepcopy(
+        DecisionEmailGenerationForm.base_fields["candidate_facing_guidance"]
+    )
+    follow_up_date = deepcopy(DecisionEmailGenerationForm.base_fields["follow_up_date"])
+
+    def __init__(self, *args, rows, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["decisions"].choices = [
+            (str(row["decision"].pk), row["candidate"].full_name)
+            for row in rows
+            if row["can_prepare"]
+        ]
+
+    def clean_candidate_facing_guidance(self):
+        return _clean_plain_text(self.cleaned_data["candidate_facing_guidance"])

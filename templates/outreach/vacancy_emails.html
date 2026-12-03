@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Candidate emails | {{ vacancy.title }}{% endblock %}
+{% block content %}
+<section class="page-heading action-heading">
+    <div><p class="eyebrow">{{ vacancy.title }}</p><h1>Candidate emails</h1><p class="lede">Select decided candidates, prepare drafts, then check each recipient and message.</p></div>
+    <a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug vacancy.pk %}">Back to vacancy</a>
+</section>
+<p class="section-note">Preparation does not send email. Each draft needs individual review and approval before opening it in an email app, copying or exporting it. Gmail sending is available from each saved draft after review.</p>
+<p><a href="{% url 'outreach:email-accounts' organization.slug %}">Email accounts</a></p>
+<nav class="review-scope-nav" aria-label="Email decision group">{% for group in email_groups %}<a href="?group={{ group.key }}"{% if email_group == group.key %} aria-current="page"{% endif %}>{{ group.label }} ({{ group.count }})</a>{% endfor %}</nav>
+<section data-email-processing="{{ email_processing|yesno:'1,0' }}">
+{% if email_processing %}<p role="status">Preparing selected emails… This list updates automatically. Completed drafts can be reviewed now. Updates pause while you select candidates or edit details. <a href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}">Refresh email status</a></p>{% endif %}
+<form method="post">
+    {% csrf_token %}
+    {% if form.errors %}<div class="form-error" role="alert" data-page-focus tabindex="-1">{{ form.non_field_errors }}{{ form.decisions.errors }}{{ form.candidate_facing_guidance.errors }}{{ form.follow_up_date.errors }}</div>{% endif %}
+    <div class="table-wrap"><table>
+        <thead><tr><th><label><input type="checkbox" data-select-email-candidates> Select eligible</label></th><th>Candidate</th><th>Decision</th><th>Email status</th><th>Action</th></tr></thead>
+        <tbody>{% for row in email_rows %}<tr>
+            <td>{% if row.can_prepare %}<input type="checkbox" name="decisions" value="{{ row.decision.pk }}" aria-label="Prepare email for {{ row.candidate.full_name }}" {% if row.decision.pk|stringformat:'s' in form.decisions.value %}checked{% endif %}>{% else %}—{% endif %}</td>
+            <th scope="row">{{ row.candidate.full_name }}<br><small>{{ row.candidate.email|default:"No email recorded" }}</small></th>
+            <td>{% if row.decision.decision == "approved" %}Approved · next steps{% elif row.decision.decision == "rejected" %}Rejected · rejection email{% else %}Revisit later · status or clarification{% endif %}</td>
+            <td>{{ row.status }}{% if row.previous_draft %}<p>An earlier decision already has an email. <a href="{% url 'outreach:outreach-draft-detail' organization.slug row.previous_draft.pk %}">Review previous email</a> before preparing another.</p>{% endif %}{% if row.blocked_reason %}<p>{{ row.blocked_reason }}</p>{% endif %}</td>
+            <td>{% if row.draft %}<a href="{% url 'outreach:outreach-draft-detail' organization.slug row.draft.pk %}">Review email</a>{% elif row.blocked_reason %}<a href="{% url 'candidates:candidate-detail' organization.slug row.candidate.pk %}">View candidate</a>{% endif %}{% if row.task and row.status == "Preparation needs attention" %}<a href="{% url 'operations:job-detail' organization.slug row.task.job_id %}">Processing details and retries</a>{% endif %}</td>
+        </tr>{% empty %}<tr><td colspan="5">No current decisions in this group are available for email. Review current eligibility and decisions on the vacancy.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <details class="review-secondary-detail" {% if form.candidate_facing_guidance.value or form.follow_up_date.value %}open{% endif %}><summary>Optional details for selected emails</summary>
+        <div class="field">{{ form.candidate_facing_guidance.label_tag }}{{ form.candidate_facing_guidance }}<small class="help-text">Shared candidate-facing details, such as interview arrangements. Applied to every selected draft; internal decision notes are never included. Select one decision group at a time when guidance differs.</small></div>
+        <div class="field">{{ form.follow_up_date.label_tag }}{{ form.follow_up_date }}<small class="help-text">Used only for revisit-later messages.</small></div>
+    </details>
+    <button class="primary-button" type="submit">Prepare selected email drafts</button>
+    <p class="section-note">Existing drafts are kept. Review or edit them individually instead of generating duplicates.</p>
+</form>
+</section>
+{% if historical_email_rows %}
+<details class="review-secondary-detail"><summary>Previous emails — historical only ({{ historical_email_rows|length }})</summary>
+<p>These drafts were prepared before candidate information or eligibility changed. They are excluded from active preparation and cannot be used until a current review decision authorizes outreach.</p>
+{% for row in historical_email_rows %}<p><strong>{{ row.candidate.full_name }}</strong> · Historical email · {% if row.draft %}<a href="{% url 'outreach:outreach-draft-detail' organization.slug row.draft.pk %}">View historical email</a>{% elif row.previous_draft %}<a href="{% url 'outreach:outreach-draft-detail' organization.slug row.previous_draft.pk %}">View historical email</a>{% endif %}</p>{% endfor %}
+</details>
+{% endif %}
+{% if email_jobs %}<details class="review-secondary-detail"><summary>Email preparation history and retries</summary>{% for job in email_jobs %}<p><a href="{% url 'operations:job-detail' organization.slug job.pk %}">{{ job.created_at|date:"Y-m-d H:i" }} · {{ job.get_status_display }}</a></p>{% endfor %}</details>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/email-preparation-progress.js' %}" defer></script>{% if form.errors %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}{% endblock %}

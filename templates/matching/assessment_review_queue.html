@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Review queue | {{ organization.name }}{% endblock %}
 
@@ -9,24 +10,27 @@
         <h1 id="review-queue-title">Candidate reviews</h1>
         <p class="lede">{% if selected_vacancy %}{{ selected_vacancy.title }} · {% endif %}Resolve exceptions first, then make the remaining individual decisions.</p>
     </div>
-    {% if selected_vacancy %}<a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug selected_vacancy.pk %}">Back to vacancy</a>{% endif %}
+    <div class="button-row">
+        <a class="primary-button" href="{% if selected_vacancy %}{% url 'outreach:vacancy-emails' organization.slug selected_vacancy.pk %}{% else %}{% url 'outreach:organization-emails' organization.slug %}{% endif %}">Prepare emails</a>
+        {% if selected_vacancy %}<a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug selected_vacancy.pk %}">Back to vacancy</a>{% endif %}
+    </div>
 </section>
-<form method="get" class="review-vacancy-filter">
+<form method="get" class="review-vacancy-filter" data-auto-review-filter>
     <input type="hidden" name="scope" value="{{ scope }}">
     <div class="field"><label for="review-vacancy">Vacancy</label>
     <select id="review-vacancy" name="vacancy"><option value="">All vacancies</option>{% for vacancy in review_vacancies %}<option value="{{ vacancy.pk }}"{% if selected_vacancy.pk == vacancy.pk %} selected{% endif %}>{{ vacancy.title }}{% if vacancy.client_company %} · {{ vacancy.client_company.name }}{% endif %}</option>{% endfor %}</select></div>
-    <button class="secondary-button" type="submit">Filter reviews</button>
+    <noscript><button class="secondary-button" type="submit">Filter reviews</button></noscript>
 </form>
 <section class="review-status-strip" aria-label="Review queue summary">
     <article class="review-status-attention"><span>Exceptions</span><strong>{{ queue.exception_count }}</strong></article>
-    <article><span>Decision pending</span><strong>{{ queue.pending_count }}</strong></article>
+    <article><span>Routine review</span><strong>{{ queue.pending_count }}</strong></article>
     <article><span>Completed</span><strong>{{ queue.completed_count }}</strong></article>
     <article><span>Approved</span><strong>{{ queue.approved_count }}</strong></article>
 </section>
 
 <nav class="review-scope-nav" aria-label="Review queue scope">
     <a href="?scope=exceptions{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "exceptions" %} aria-current="page"{% endif %}>Exceptions ({{ queue.exception_count }})</a>
-    <a href="?scope=pending{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "pending" %} aria-current="page"{% endif %}>Decision pending ({{ queue.pending_count }})</a>
+    <a href="?scope=pending{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "pending" %} aria-current="page"{% endif %}>Routine review ({{ queue.pending_count }})</a>
     <a href="?scope=completed{% if selected_vacancy %}&amp;vacancy={{ selected_vacancy.pk }}{% endif %}"{% if scope == "completed" %} aria-current="page"{% endif %}>Completed ({{ queue.completed_count }})</a>
 </nav>
 <p class="review-secondary-counts">Rejected: {{ queue.rejected_count }} · Revisit later: {{ queue.revisit_count }}</p>
@@ -122,3 +126,5 @@
 
 <p class="human-review-note">Every candidate decision remains an individual recruiter action tied to the exact assessment reviewed. Internal decision notes are never candidate-facing email content.</p>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/review-interactions.js' %}?v=mt069" defer></script>{% endblock %}

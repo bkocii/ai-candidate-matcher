@@ -882,3 +882,36 @@ def test_vacancy_detail_links_to_filter_only_after_confirmation_and_opening(
     assert confirmed_content.index("Requirements history") < confirmed_content.index(
         "Delete vacancy"
     )
+
+
+def test_eligibility_focus_selects_target_page_and_ignores_unknown_id(
+    client,
+):
+    user, organization = make_workspace()
+    vacancy, requirements = make_requirements(organization=organization, user=user)
+    confirm_requirements_draft(requirements=requirements, user=user)
+    for index in range(26):
+        candidate = Candidate.objects.create(
+            organization=organization,
+            full_name=f"Candidate {index:02d}",
+            created_by=user,
+        )
+        associate_candidate_with_vacancy(
+            candidate=candidate, vacancy=vacancy, user=user
+        )
+    report = filter_candidates(requirements=requirements, user=user)
+    target = report.results[-1].candidate
+    client.force_login(user)
+    url = reverse(
+        "matching:candidate-filter-report", args=[organization.slug, vacancy.pk]
+    )
+    response = client.get(url, {"candidate": target.pk})
+    assert response.context["page"].number == 2
+    assert response.context["focus_candidate_id"] == target.pk
+    assert (
+        f'id="candidate-{target.pk}" tabindex="-1" data-eligibility-focus'
+        in response.content.decode()
+    )
+    response = client.get(url, {"candidate": "999999999999999999999999"})
+    assert response.context["focus_candidate_id"] is None
+    assert "data-eligibility-focus" not in response.content.decode()

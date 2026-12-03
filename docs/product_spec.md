@@ -146,7 +146,8 @@ Recruiters often accumulate many previous applicants but rely on filenames, memo
 - Human review queue.
 - One editable outreach composer with the exact recorded recipient, subject,
   body, and compact contact status.
-- Open-in-email-app, copy, and export handoffs; no automatic or integrated sending.
+- Open-in-email-app, copy, and export handoffs, plus the separately approved
+  MT-074 explicit individual Gmail send flow; no automatic sending.
 - AI token, cost, latency, retry, and failure tracking when available.
 - Audit history for imports, assessments, reviews, and draft approval.
 - Tenant-scoped retention/deletion review, minimized privacy events, and
@@ -341,3 +342,42 @@ state only and are not presented as live-model quality evidence.
 ## Validation gate
 
 Before positioning this as a SaaS, interview 3–5 agencies. Proceed toward a hosted product only if at least two want to test the workflow and at least one can provide anonymized sample data or a realistic schema.
+
+
+## MT-074 — Organization Gmail and explicit individual sending (2026-12-03)
+
+User confirmed Gmail self-test authorization and receipt and approved the next
+milestone. Adds one administrator-managed shared Gmail account per organization,
+PKCE/offline authorization, separately encrypted refresh/access credentials,
+automatic access-token renewal, reconnect/disconnect and content-free account
+audit. All active organization recruiters may use this sender, as explicitly
+stated before connection. New routes: `/organizations/<slug>/email-accounts/`
+and `/integrations/gmail/account/callback/`.
+
+Each saved draft offers **Review and send with Gmail** to a dedicated exact
+sender/recipient/content confirmation page. Only explicit POST approves and
+sends. Signed ten-minute confirmation binds tenant/actor/content/recipient/mailbox
+generation. Current draft/decision/eligibility/contact/membership are rechecked
+before claim and again after refresh. A durable unique decision claim prevents
+repeat/concurrent sends across draft revisions. No automatic provider replay,
+retry, bulk send, inbox reading or automatic outreach. Gmail acceptance, explicit
+failure and uncertain outcomes remain distinct; a crash leaves an unresolved
+claim that blocks duplicates. All attempts, including failures, currently block
+resend until a later safe retry/reconciliation feature. Original sent content is
+retained when later draft versions are viewed. Manual external handoffs warn of
+possible earlier use. Existing email-app/copy/export remains available.
+
+Migration `outreach.0004` adds account, account event and delivery records. New
+GMAIL settings and stable separate Fernet key are required; no credentials are
+included. Google Cloud gets an additional callback; old self-test sessions are
+not migrated. See `docs/gmail_setup.md` for setup, limitations and manual cases.
+The standalone test remains development-only. Persistent production connections
+require valid HTTPS configuration and Google public-use requirements. Google
+Testing authorizations may expire after seven days despite token refresh.
+
+Verification: full `uv run python scripts/check.py` passed with 787 tests,
+including 27 new Gmail delivery cases, plus Django/system/deployment/static,
+migration drift, Ruff and dependency compatibility checks.
+Persistent browser/OAuth/recipient retest
+pending on the user's private local installation. No live candidate email was
+sent during implementation.

@@ -345,3 +345,89 @@ class OutreachDraftAction(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_action_type_display()} — {self.draft}"
+
+
+class GmailAccount(models.Model):
+    """One organization-owned sender; encrypted authorization is never rendered."""
+
+    organization = models.OneToOneField(
+        Organization, on_delete=models.CASCADE, related_name="gmail_account"
+    )
+    email = models.EmailField()
+    encrypted_credentials = models.TextField(blank=True)
+    generation = models.UUIDField()
+    is_active = models.BooleanField(default=True)
+    needs_reconnect = models.BooleanField(default=False)
+    connected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class GmailAccountEvent(models.Model):
+    """Content-free account-management audit retained after disconnect."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True
+    )
+    action = models.CharField(max_length=30)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class GmailDelivery(models.Model):
+    """Durable single-send claim for a decision across all its draft revisions."""
+
+    class Status(models.TextChoices):
+        SENDING = "sending", "Sending / outcome not yet confirmed"
+        ACCEPTED = "accepted", "Sent · accepted by Gmail"
+        FAILED = "failed", "Failed · not accepted"
+        UNKNOWN = "unknown", "Outcome unknown · check Gmail before any follow-up"
+
+    decision = models.OneToOneField(
+        ReviewDecision, on_delete=models.CASCADE, related_name="gmail_delivery"
+    )
+    draft = models.ForeignKey(
+        OutreachDraft, on_delete=models.CASCADE, related_name="gmail_deliveries"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True
+    )
+    sender = models.EmailField()
+    recipient = models.EmailField()
+    account_generation = models.UUIDField()
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.SENDING
+    )
+    provider_message_id = models.CharField(max_length=255, blank=True)
+    failure_code = models.CharField(max_length=50, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    status__in=["sending", "accepted", "failed", "unknown"]
+                ),
+                name="gmail_delivery_valid_status",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.get(pk=self.pk)
+            snapshot = (
+                "decision_id",
+                "draft_id",
+                "actor_id",
+                "sender",
+                "recipient",
+                "account_generation",
+                "created_at",
+            )
+            if any(getattr(previous, key) != getattr(self, key) for key in snapshot):
+                raise ValidationError("Gmail delivery snapshots are immutable.")
+            if previous.status != self.Status.SENDING:
+                raise ValidationError("A completed Gmail outcome cannot be rewritten.")
+        super().save(*args, **kwargs)

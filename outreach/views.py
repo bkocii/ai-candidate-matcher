@@ -6,10 +6,11 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from ai_gateway import AIGatewayError
 from matching.models import ReviewDecision
+from operations.models import BackgroundJob
 from organizations.models import Organization
 from outreach.forms import (
     DecisionEmailGenerationForm,
@@ -176,6 +177,8 @@ def outreach_draft_detail(request, organization_slug: str, draft_id: int):
     consent_summary = ", ".join(
         dict.fromkeys(source.recruiter_consent_status for source in candidate_sources)
     )
+    from outreach import gmail
+
     response = render(
         request,
         "outreach/outreach_draft_detail.html",
@@ -194,6 +197,8 @@ def outreach_draft_detail(request, organization_slug: str, draft_id: int):
             "edit_eligibility": edit_eligibility,
             "action_eligibility": action_eligibility,
             "email_app_eligibility": email_app_eligibility,
+            "gmail_enabled": gmail.configured(),
+            "gmail_delivery": gmail.delivery_for(draft),
             "contact_eligibility": contact_eligibility,
             "lawful_basis_summary": lawful_basis_summary,
             "consent_summary": consent_summary,
@@ -388,3 +393,126 @@ def outreach_draft_export(request, organization_slug: str, draft_id: int):
     )
     response["Cache-Control"] = "private, no-store"
     return response
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def vacancy_emails(request, organization_slug: str, vacancy_id: int):
+    from outreach.forms import VacancyEmailPreparationForm
+    from outreach.preparation import queue_vacancy_emails, vacancy_email_rows
+    from vacancies.models import Vacancy
+
+    organization = get_object_or_404(
+        Organization.objects.visible_to(request.user), slug=organization_slug
+    )
+    vacancy = get_object_or_404(
+        Vacancy.objects.for_organization(organization).active(), pk=vacancy_id
+    )
+    complete_rows = vacancy_email_rows(
+        vacancy=vacancy, user=request.user, include_history=True
+    )
+    all_rows = [row for row in complete_rows if not row["historical"]]
+    historical_rows = [
+        row
+        for row in complete_rows
+        if row["historical"] and (row["draft"] or row["previous_draft"])
+    ]
+    group = request.GET.get("group", "all")
+    if group not in {"all", "approved", "rejected", "revisit"}:
+        group = "all"
+    rows = [
+        row for row in all_rows if group == "all" or row["decision"].decision == group
+    ]
+    initial = {}
+    selected = request.GET.get("decision")
+    if selected and any(
+        str(row["decision"].pk) == selected and row["can_prepare"] for row in rows
+    ):
+        initial["decisions"] = [selected]
+    form = VacancyEmailPreparationForm(
+        request.POST if request.method == "POST" else None, rows=rows, initial=initial
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            date = form.cleaned_data["follow_up_date"]
+            queue_vacancy_emails(
+                vacancy=vacancy,
+                user=request.user,
+                decision_ids=[int(pk) for pk in form.cleaned_data["decisions"]],
+                guidance=form.cleaned_data["candidate_facing_guidance"],
+                follow_up_date=date.isoformat() if date else "",
+            )
+        except ValidationError as error:
+            form.add_error(None, _validation_message(error))
+        else:
+            messages.success(
+                request,
+                "Email preparation queued. Review each draft before approving it. "
+                "Nothing has been sent.",
+            )
+            return redirect(
+                reverse("outreach:vacancy-emails", args=[organization.slug, vacancy.pk])
+                + (f"?group={group}" if group != "all" else "")
+            )
+    jobs = BackgroundJob.objects.for_organization(organization).filter(
+        workflow=BackgroundJob.Workflow.VACANCY_EMAIL_BATCH,
+        scope_type=BackgroundJob.ScopeType.VACANCY,
+        scope_id=vacancy.pk,
+    )[:5]
+    response = render(
+        request,
+        "outreach/vacancy_emails.html",
+        {
+            "organization": organization,
+            "vacancy": vacancy,
+            "email_rows": rows,
+            "historical_email_rows": historical_rows,
+            "email_group": group,
+            "email_groups": [
+                {
+                    "key": key,
+                    "label": label,
+                    "count": sum(
+                        key == "all" or row["decision"].decision == key
+                        for row in all_rows
+                    ),
+                }
+                for key, label in [
+                    ("all", "All decisions"),
+                    ("approved", "Approved"),
+                    ("rejected", "Rejected"),
+                    ("revisit", "Revisit later"),
+                ]
+            ],
+            "form": form,
+            "email_processing": any(row["processing"] for row in rows),
+            "email_jobs": jobs,
+        },
+    )
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@login_required
+@require_http_methods(["GET"])
+def organization_emails(request, organization_slug: str):
+    from vacancies.models import Vacancy
+
+    organization = get_object_or_404(
+        Organization.objects.visible_to(request.user), slug=organization_slug
+    )
+    vacancies = (
+        Vacancy.objects.for_organization(organization)
+        .active()
+        .filter(requirement_versions__match_assessments__review_decisions__isnull=False)
+        .distinct()
+        .order_by("title", "id")
+    )
+    return render(
+        request,
+        "outreach/organization_emails.html",
+        {
+            "organization": organization,
+            "email_vacancies": vacancies,
+        },
+    )

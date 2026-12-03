@@ -28,6 +28,7 @@ class BackgroundJob(models.Model):
     """One durable, idempotent batch request owned by an organization."""
 
     class Workflow(models.TextChoices):
+        VACANCY_EMAIL_BATCH = "vacancy_email_batch", "Candidate email preparation"
         CANDIDATE_PROFILE_BATCH = (
             "candidate_profile_batch",
             "Candidate profile extraction",
@@ -38,6 +39,7 @@ class BackgroundJob(models.Model):
         )
 
     class ScopeType(models.TextChoices):
+        VACANCY = "vacancy", "Vacancy"
         ORGANIZATION = "organization", "Organization"
         MATCH_RUN = "match_run", "Match run"
 
@@ -65,6 +67,7 @@ class BackgroundJob(models.Model):
     succeeded_count = models.PositiveIntegerField(default=0)
     skipped_count = models.PositiveIntegerField(default=0)
     failed_count = models.PositiveIntegerField(default=0)
+    preparation_options = models.JSONField(default=dict, blank=True)
     schema_version = models.CharField(max_length=50, default="background_job.v1")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -94,12 +97,15 @@ class BackgroundJob(models.Model):
                     workflow__in=[
                         "candidate_profile_batch",
                         "shortlist_assessment_batch",
+                        "vacancy_email_batch",
                     ]
                 ),
                 name="background_job_valid_workflow",
             ),
             models.CheckConstraint(
-                condition=models.Q(scope_type__in=["organization", "match_run"]),
+                condition=models.Q(
+                    scope_type__in=["organization", "match_run", "vacancy"]
+                ),
                 name="background_job_valid_scope",
             ),
             models.CheckConstraint(
@@ -123,6 +129,7 @@ class BackgroundTask(models.Model):
     """One isolated, resumable target inside a background job."""
 
     class TargetType(models.TextChoices):
+        REVIEW_DECISION = "review_decision", "Recruiter decision"
         CANDIDATE_DOCUMENT = "candidate_document", "Candidate document"
         SHORTLIST_ENTRY = "shortlist_entry", "Shortlist entry"
 
@@ -134,6 +141,7 @@ class BackgroundTask(models.Model):
         FAILED = "failed", "Failed"
 
     class ResultType(models.TextChoices):
+        OUTREACH_DRAFT = "outreach_draft", "Email draft"
         CANDIDATE_PROFILE = "candidate_profile", "Candidate profile"
         MATCH_ASSESSMENT = "match_assessment", "Match assessment"
 
@@ -177,7 +185,11 @@ class BackgroundTask(models.Model):
             ),
             models.CheckConstraint(
                 condition=models.Q(
-                    target_type__in=["candidate_document", "shortlist_entry"]
+                    target_type__in=[
+                        "candidate_document",
+                        "shortlist_entry",
+                        "review_decision",
+                    ]
                 ),
                 name="background_task_valid_target",
             ),

@@ -12,6 +12,7 @@
         <p class="job-updated">Last updated <time datetime="{{ job.last_updated_at|date:'c' }}">{{ job.last_updated_at|date:"Y-m-d H:i:s" }} UTC</time></p>
     </div>
     <div class="button-row">
+        {% if email_vacancy %}<a class="primary-button" href="{% url 'outreach:vacancy-emails' organization.slug email_vacancy.pk %}">Review prepared emails</a>{% endif %}
         {% if origin_intake %}<a class="secondary-button" href="{% url 'candidates:candidate-intake-detail' organization.slug origin_intake.pk %}">Back to intake</a>{% endif %}
         {% if assessment_vacancy %}<a class="secondary-button" href="{% url 'vacancies:vacancy-detail' organization.slug assessment_vacancy.pk %}">Back to vacancy</a><a class="{% if job.failed_count or job.skipped_count %}secondary-button{% else %}primary-button{% endif %}" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ assessment_vacancy.pk }}&amp;scope=pending">Review candidates</a>{% endif %}
         <a class="secondary-button" href="{% url 'operations:job-list' organization.slug %}">All jobs</a>
@@ -59,7 +60,7 @@
                         {% elif task.failure_code %}
                             <p>{{ task.failure_label }}</p>
                             {% if task.source_url %}<a href="{{ task.source_url }}">Download original CV</a>{% endif %}
-                        {% elif task.status == "running" %}{% if job.workflow == "shortlist_assessment_batch" %}Assessing this candidate{% else %}Extracting and checking CV facts{% endif %}{% if task.started_at %}<br><small>Started {{ task.started_at|date:"H:i:s" }} UTC</small>{% endif %}{% elif task.status == "queued" %}Waiting for worker{% else %}Processing finished{% endif %}
+                        {% elif task.status == "running" %}{% if job.workflow == "shortlist_assessment_batch" %}Assessing this candidate{% elif job.workflow == "vacancy_email_batch" %}Preparing email draft{% else %}Extracting and checking CV facts{% endif %}{% if task.started_at %}<br><small>Started {{ task.started_at|date:"H:i:s" }} UTC</small>{% endif %}{% elif task.status == "queued" %}Waiting for worker{% else %}Processing finished{% endif %}
                     </td>
                 </tr>
             {% endfor %}

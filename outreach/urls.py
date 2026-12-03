@@ -1,10 +1,45 @@
 from django.urls import path
 
-from outreach import views
+from outreach import gmail_test, gmail_views, views
 
 app_name = "outreach"
 
 urlpatterns = [
+    path(
+        "integrations/gmail/account/callback/",
+        gmail_views.gmail_callback,
+        name="gmail-callback",
+    ),
+    path(
+        "organizations/<slug:organization_slug>/email-accounts/",
+        gmail_views.email_accounts,
+        name="email-accounts",
+    ),
+    path(
+        "organizations/<slug:organization_slug>/outreach/drafts/<int:draft_id>/send-gmail/",
+        gmail_views.gmail_send,
+        name="gmail-send",
+    ),
+    path(
+        "integrations/gmail/callback/",
+        gmail_test.gmail_test_callback,
+        name="gmail-test-callback",
+    ),
+    path(
+        "organizations/<slug:organization_slug>/emails/gmail-test/",
+        gmail_test.gmail_test,
+        name="gmail-test",
+    ),
+    path(
+        "organizations/<slug:organization_slug>/emails/",
+        views.organization_emails,
+        name="organization-emails",
+    ),
+    path(
+        "organizations/<slug:organization_slug>/vacancies/<int:vacancy_id>/emails/",
+        views.vacancy_emails,
+        name="vacancy-emails",
+    ),
     path(
         "organizations/<slug:organization_slug>/outreach/decisions/"
         "<int:decision_id>/generate/",

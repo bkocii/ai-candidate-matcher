@@ -28,6 +28,7 @@ class AssessmentReviewItem:
     profile_ambiguity_count: int
     latest_decision: ReviewDecision | None
     decision_inputs_changed: bool | None = None
+    profile_review_needed: bool = False
 
     @property
     def role_seniority_review_count(self) -> int:
@@ -42,6 +43,8 @@ class AssessmentReviewItem:
 
     @property
     def inputs_changed(self) -> bool:
+        if self.profile_review_needed:
+            return True
         if self.decision_inputs_changed is not None:
             return self.decision_inputs_changed
         return self.staleness.is_stale or self.profile_changed
@@ -53,7 +56,8 @@ class AssessmentReviewItem:
     @property
     def current_decision(self) -> ReviewDecision | None:
         if (
-            self.latest_decision is not None
+            not self.inputs_changed
+            and self.latest_decision is not None
             and self.latest_decision.assessment_id == self.assessment.pk
         ):
             return self.latest_decision
@@ -287,11 +291,21 @@ def build_assessment_review_queue(
             item = replace(item, decision_inputs_changed=state.changed)
         items.append(item)
 
+    profile_exceptions = _profile_review_exceptions(organization, vacancy)
+    profile_candidate_ids = {item.profile.candidate_id for item in profile_exceptions}
+    items = [
+        replace(item, profile_review_needed=True)
+        if item.assessment.shortlist_entry.candidate_id in profile_candidate_ids
+        else item
+        for item in items
+    ]
     items.sort(key=lambda item: item.priority)
     attention_count = sum(item.needs_attention for item in items)
     focus_count = sum(item.needs_focus for item in items)
     changed_count = sum(item.inputs_changed for item in items)
-    pending_count = sum(item.decision_pending for item in items)
+    pending_count = sum(
+        item.decision_pending and not item.actionable_exception for item in items
+    )
     approved_count = sum(
         item.current_decision is not None
         and item.current_decision.decision == ReviewDecision.Decision.APPROVED
@@ -307,9 +321,10 @@ def build_assessment_review_queue(
         and item.current_decision.decision == ReviewDecision.Decision.REVISIT
         for item in items
     )
-    profile_exceptions = _profile_review_exceptions(organization, vacancy)
     exception_count = len(profile_exceptions) + sum(
-        item.actionable_exception for item in items
+        item.actionable_exception
+        and item.assessment.shortlist_entry.candidate_id not in profile_candidate_ids
+        for item in items
     )
     completed_count = sum(item.current_decision is not None for item in items)
     return AssessmentReviewQueue(
@@ -367,4 +382,11 @@ def build_assessment_review_item(
     )
     if state and state.decision.assessment_id == assessment.pk:
         item = replace(item, decision_inputs_changed=state.changed)
+    if any(
+        exception.profile.candidate_id == assessment.shortlist_entry.candidate_id
+        for exception in _profile_review_exceptions(
+            assessment.organization, assessment.requirements.vacancy
+        )
+    ):
+        item = replace(item, profile_review_needed=True)
     return item

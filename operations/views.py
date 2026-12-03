@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from candidates.models import CandidateDocument, CandidateIntakeItem, CandidateProfile
-from matching.models import MatchAssessment, MatchRun, ShortlistEntry
+from matching.models import MatchAssessment, MatchRun, ReviewDecision, ShortlistEntry
 from operations.models import BackgroundJob, BackgroundTask
 from operations.profile_failures import profile_evidence_failure_label
 from operations.services import (
@@ -19,6 +19,7 @@ from operations.services import (
     retry_background_job,
 )
 from organizations.models import Organization
+from organizations.permissions import has_organization_access
 from vacancies.models import Vacancy
 
 FAILURE_LABELS = {
@@ -27,6 +28,9 @@ FAILURE_LABELS = {
     "ai_service_unavailable": "AI service is temporarily unavailable",
     "ai_invalid_response": "AI response did not pass validation",
     "authorization_failed": "Recruiter access is no longer active",
+    "target_authorization_failed": (
+        "Access to the processing target could not be verified"
+    ),
     "application_validation": "Inputs changed or did not pass safety validation",
     "confirmed_profile_required": "Confirmed candidate profile required",
     "target_unavailable": "Target record is no longer available",
@@ -142,6 +146,19 @@ def _present_task(task: BackgroundTask, organization: Organization) -> None:
                 "candidates:candidate-detail",
                 args=[organization.slug, document.candidate_id],
             )
+    elif task.target_type == BackgroundTask.TargetType.REVIEW_DECISION:
+        decision = (
+            ReviewDecision.objects.for_organization(organization)
+            .select_related("shortlist_entry__candidate")
+            .filter(pk=task.target_id)
+            .first()
+        )
+        if decision:
+            task.target_label = decision.shortlist_entry.candidate.full_name
+            task.target_url = reverse(
+                "matching:assessment-review-detail",
+                args=[organization.slug, decision.assessment_id],
+            )
     else:
         entry = (
             ShortlistEntry.objects.for_organization(organization)
@@ -177,12 +194,33 @@ def _present_task(task: BackgroundTask, organization: Organization) -> None:
                 "matching:assessment-review-detail",
                 args=[organization.slug, assessment.pk],
             )
+    if task.result_type == BackgroundTask.ResultType.OUTREACH_DRAFT:
+        from outreach.models import OutreachDraft
+
+        draft = (
+            OutreachDraft.objects.for_organization(organization)
+            .filter(pk=task.result_id)
+            .first()
+        )
+        if draft:
+            task.result_url = reverse(
+                "outreach:outreach-draft-detail", args=[organization.slug, draft.pk]
+            )
     task.failure_label = profile_evidence_failure_label(
         task.failure_code
     ) or FAILURE_LABELS.get(
         task.failure_code,
         "Processing exception requires review",
     )
+    if (
+        task.failure_code in {"authorization_failed", "target_authorization_failed"}
+        and task.job.workflow == BackgroundJob.Workflow.VACANCY_EMAIL_BATCH
+        and has_organization_access(task.job.created_by, organization)
+    ):
+        task.failure_label = (
+            "Email task access check failed; recruiter access is currently active. "
+            "Stop and restart the updated background worker, then retry this task."
+        )
 
 
 def _origin_intake_for_job(
@@ -265,6 +303,15 @@ def job_detail(request, organization_slug: str, job_id: int):
         "operations/job_detail.html",
         {
             "organization": organization,
+            "email_vacancy": (
+                Vacancy.objects.for_organization(organization)
+                .active()
+                .filter(pk=job.scope_id)
+                .first()
+                if job.workflow == BackgroundJob.Workflow.VACANCY_EMAIL_BATCH
+                and job.scope_type == BackgroundJob.ScopeType.VACANCY
+                else None
+            ),
             "job": job,
             "tasks": tasks,
             "assessment_vacancy": assessment_run.requirements.vacancy

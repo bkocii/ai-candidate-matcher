@@ -68,7 +68,7 @@
         <div class="{% if assessment_processing or assessment_exceptions %}stale-result-callout{% else %}section-note{% endif %}" role="status" aria-live="polite">
             <div>
                 {% if assessment_processing %}<strong>Assessing candidates · {{ assessment_finished }} of {{ assessment_total }} completed.</strong><p>Results update automatically. You can review candidates as their assessments become ready.</p>
-                {% else %}<strong>Assessment complete · {{ assessment_finished }} of {{ assessment_total }} processed.</strong><p>{% if assessment_exceptions %}{{ assessment_exceptions }} candidate{{ assessment_exceptions|pluralize }} need attention. Open processing details to inspect or retry.{% else %}Review each candidate below. After your last decision, you will return here.{% endif %}</p>{% endif %}
+                {% else %}<strong>Assessment complete · {{ assessment_finished }} of {{ assessment_total }} processed.</strong><p>{% if assessment_exceptions %}{{ assessment_exceptions }} candidate{{ assessment_exceptions|pluralize }} need attention. Open processing details to inspect or retry.{% else %}{% if pending_review_count %}Open a candidate below to review the assessment.{% else %}Current assessments are ready. Use the status tabs to view saved decisions.{% endif %}{% endif %}</p>{% endif %}
                 <a href="{% url 'operations:job-detail' organization.slug assessment_job.pk %}">Processing details{% if assessment_exceptions %} and retries{% endif %}</a>
             </div>
         </div>
@@ -76,9 +76,12 @@
 
     {% if latest_match_run_staleness.is_stale %}<div class="stale-result-callout" role="alert"><div><strong>Candidate or vacancy details changed.</strong><p>This result remains available as history. Update it before continuing.</p></div></div>{% endif %}
 
+    <div class="vacancy-review-toolbar">
     <nav class="review-scope-nav" aria-label="Candidate decision status">
         {% for tab in candidate_review_tabs %}<a class="{% if candidate_review_scope == tab.key %}active{% endif %}"{% if candidate_review_scope == tab.key %} aria-current="page"{% endif %} href="?candidates={{ tab.key }}#shortlist-title">{{ tab.label }} ({{ tab.count }})</a>{% endfor %}
     </nav>
+        {% if has_vacancy_decisions %}<a class="secondary-button" href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}">Prepare emails</a>{% endif %}
+    </div>
     {% if not pending_review_count and vacancy_candidate_count and not candidate_attention %}<p class="section-note" role="status">All current candidates reviewed. Add CVs to review new candidates.</p>{% endif %}
 
     {% if candidate_attention and candidate_review_scope == "pending" %}
@@ -91,13 +94,13 @@
             <div class="candidate-attention-list">
                 {% for item in candidate_attention %}
                     <div class="candidate-attention-row">
-                        <div><strong>{{ item.result.candidate.full_name }}</strong><small>{{ item.status }} · {{ item.reason }}</small></div>
+                        <div><strong>{{ item.result.candidate.full_name }}</strong><small>{{ item.status }} · {{ item.reason }}</small>{% if item.previous_review_decision %}<small><a href="{% url 'matching:assessment-review-detail' organization.slug item.previous_review_decision.assessment_id %}">View previous decision (historical)</a></small>{% endif %}</div>
                         {% if not item.result.confirmed_profile and item.latest_profile %}
                             <a class="secondary-button" href="{% url 'candidates:candidate-profile-detail' organization.slug item.result.candidate.pk item.latest_profile.pk %}?return_to={% url 'vacancies:vacancy-detail' organization.slug vacancy.pk %}">Confirm profile</a>
                         {% elif not item.result.confirmed_profile %}
                             <a class="secondary-button" href="{% url 'candidates:candidate-detail' organization.slug item.result.candidate.pk %}?vacancy={{ vacancy.pk }}">Prepare profile</a>
                         {% else %}
-                            <a class="secondary-button" href="{% url 'matching:candidate-filter-report' organization.slug vacancy.pk %}">Review eligibility</a>
+                            <a class="secondary-button" href="{% url 'matching:candidate-filter-report' organization.slug vacancy.pk %}?candidate={{ item.result.candidate.pk }}#candidate-{{ item.result.candidate.pk }}">Review eligibility</a>
                         {% endif %}
                     </div>
                 {% endfor %}
@@ -178,6 +181,7 @@
         </div>
     </details>
 </div>
+{% include "outreach/_last_decision_email.html" %}
 {% endblock %}
 
-{% block scripts %}<script src="{% static 'js/vacancy-assessment-progress.js' %}" defer></script>{% if requirements_confirmed %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'js/review-interactions.js' %}?v=mt069" defer></script><script src="{% static 'js/vacancy-assessment-progress.js' %}" defer></script>{% if requirements_confirmed %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}{% endblock %}

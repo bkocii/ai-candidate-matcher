@@ -105,11 +105,12 @@ def test_review_queue_filters_counts_and_navigation_by_vacancy(client):
     )
     assert [item.assessment.pk for item in scoped.items] == [first.pk]
     assert scoped.total_count == 1
-    assert scoped.pending_count == 1
+    assert scoped.pending_count == 0
+    assert scoped.exception_count == 1
     assert not scoped.profile_exceptions
     client.force_login(user)
     response = client.get(
-        queue_url(organization), {"vacancy": vacancy.pk, "scope": "pending"}
+        queue_url(organization), {"vacancy": vacancy.pk, "scope": "exceptions"}
     )
     content = response.content.decode()
     assert response.context["selected_vacancy"] == vacancy
@@ -119,14 +120,18 @@ def test_review_queue_filters_counts_and_navigation_by_vacancy(client):
     assert f"?scope=exceptions&amp;vacancy={vacancy.pk}" in content
     assert "Back to vacancy" in content
     assert 'name="vacancy"' in content
+    assert "data-auto-review-filter" in content
+    assert "review-interactions.js" in content
+    assert "<noscript>" in content
     response = client.post(
         reverse(
             "matching:assessment-review-decide", args=[organization.slug, first.pk]
         ),
         {"decision": "revisit", "notes": "Review availability later."},
     )
-    assert response.url == reverse(
-        "vacancies:vacancy-detail", args=[organization.slug, vacancy.pk]
+    assert (
+        response.url
+        == detail_url(organization, first) + "?decision=1#assessment-review-title"
     )
 
 
@@ -204,7 +209,7 @@ def test_queue_consolidates_versions_and_prioritizes_evidence_exceptions(client)
 
     assert response.status_code == 200
     assert "Exceptions</span><strong>1" in content
-    assert "Decision pending</span><strong>1" in content
+    assert "Routine review</span><strong>0" in content
     assert "Assessment v2" in content
     assert "Assessment v1" not in content
     assert "1 gap" in content
@@ -353,7 +358,8 @@ def test_review_queue_consolidates_candidate_across_shortlist_runs(client):
             organization=organization, user=user, vacancy=selected_vacancy
         )
         assert [item.assessment.pk for item in queue.items] == [latest.pk]
-        assert queue.total_count == queue.pending_count == 1
+        assert queue.total_count == queue.exception_count == 1
+        assert queue.pending_count == 0
         assert queue.completed_count == 0
 
     client.force_login(user)
@@ -374,3 +380,70 @@ def test_review_queue_consolidates_candidate_across_shortlist_runs(client):
     generate_shortlist(requirements=requirements, user=user)
     queue = build_assessment_review_queue(organization=organization, user=user)
     assert [item.assessment.pk for item in queue.items] == [latest.pk]
+
+
+def test_review_tabs_are_exclusive_when_approved_inputs_change(client):
+    from matching.decisions import record_review_decision
+
+    user, organization, candidate, _, profile, _, _, entry = make_workspace()
+    assessment = create_assessment(user, profile, entry)
+    decision = record_review_decision(
+        assessment=assessment, user=user, decision="approved", notes="Reviewed evidence"
+    )
+    client.force_login(user)
+    link = detail_url(organization, assessment)
+    assert (
+        link in client.get(queue_url(organization, scope="completed")).content.decode()
+    )
+    assert (
+        link
+        not in client.get(queue_url(organization, scope="exceptions")).content.decode()
+    )
+    assert (
+        link
+        not in client.get(queue_url(organization, scope="pending")).content.decode()
+    )
+    candidate.location = "Peja"
+    candidate.save()
+    exceptions = client.get(queue_url(organization, scope="exceptions"))
+    assert link in exceptions.content.decode()
+    assert (
+        link
+        not in client.get(queue_url(organization, scope="completed")).content.decode()
+    )
+    assert (
+        link
+        not in client.get(queue_url(organization, scope="pending")).content.decode()
+    )
+    assert exceptions.context["queue"].approved_count == 0
+    assert exceptions.context["queue"].completed_count == 0
+    assert decision.pk == entry.review_decisions.get().pk
+
+
+def test_profile_exception_has_one_active_review_card_and_no_completed_approval(client):
+    from matching.decisions import record_review_decision
+
+    user, organization, candidate, document, profile, _, _, entry = make_workspace()
+    assessment = create_assessment(user, profile, entry)
+    record_review_decision(
+        assessment=assessment, user=user, decision="approved", notes="Reviewed"
+    )
+    draft = CandidateProfile.objects.create(
+        candidate=candidate,
+        source_document=document,
+        version=2,
+        source_document_sha256=profile.source_document_sha256,
+        source_text_sha256=profile.source_text_sha256,
+        ambiguities=["Check dates"],
+        created_by=user,
+    )
+    client.force_login(user)
+    response = client.get(queue_url(organization, scope="exceptions"))
+    assert response.context["queue"].exception_count == 1
+    assert not response.context["page"].object_list
+    assert response.context["profile_exceptions"][0].profile == draft
+    assert response.context["queue"].completed_count == 0
+    assert (
+        detail_url(organization, assessment)
+        not in client.get(queue_url(organization, scope="completed")).content.decode()
+    )

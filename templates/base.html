@@ -5,8 +5,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}AI Candidate Matcher{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'css/app.css' %}">
-    <script src="{% static 'js/account-menu.js' %}" defer></script>
+    <link rel="stylesheet" href="{% static 'css/app.css' %}?v=mt069">
+    <script src="{% static 'js/account-menu.js' %}?v=mt071" defer></script>
 </head>
 <body>
     <header class="site-header">
@@ -48,6 +48,7 @@
                             <span class="visually-hidden">Account menu for {% firstof user.get_short_name user.username %}</span>
                         </summary>
                         <div class="account-menu-panel">
+                            {% if organization %}<a href="{% url 'outreach:email-accounts' organization.slug %}">Email accounts</a>{% endif %}
                             <a href="{% url 'accounts:password-change' %}?next={{ request.get_full_path|urlencode }}">Change password</a>
                             <form method="post" action="{% url 'accounts:logout' %}">
                                 {% csrf_token %}

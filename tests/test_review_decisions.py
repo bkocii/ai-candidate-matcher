@@ -194,9 +194,26 @@ def test_recruiter_records_individual_decision_and_queue_updates(client):
         before_content.index('class="decision-action-buttons"')
     )
     assert post_response.status_code == 200
-    assert post_response.redirect_chain == [(expected_vacancy_url, 302)]
+    saved_url = (
+        detail_url(organization, assessment) + "?decision=1#assessment-review-title"
+    )
+    assert post_response.redirect_chain == [(saved_url, 302)]
+    assert post_response.context["assessment"].pk == assessment.pk
+    assert post_response.context["review_continue_url"] == expected_vacancy_url
     assert "Decision version" not in content
     assert "Review complete for the current candidate list" in content
+    assert '<dialog class="email-decision-dialog"' in content
+    assert "data-continue-review" in content
+    assert "Finish reviewing" in content
+    assert "Finished reviewing" in content
+    assert "candidate-email-link" not in content
+    assert 'class="vacancy-review-toolbar"' not in content
+    emails_url = reverse(
+        "outreach:vacancy-emails",
+        args=[organization.slug, assessment.requirements.vacancy_id],
+    )
+    assert f'href="{emails_url}"' in content
+    assert "review-interactions.js" in content
     assert detail_url(organization, assessment) not in exception_queue.content.decode()
     assert "No candidates in this view" in pending_queue.content.decode()
     assert "Decision: Approved" in completed_queue.content.decode()
@@ -244,13 +261,17 @@ def test_saved_decision_opens_next_eligible_candidate(client, monkeypatch):
     )
 
     assert response.status_code == 302
-    assert response.url == (
-        reverse(
-            "matching:assessment-review-detail",
-            args=[organization.slug, 999],
-        )
-        + "?previous=1#assessment-review-summary"
+    assert (
+        response.url
+        == detail_url(organization, assessment) + "?decision=1#assessment-review-title"
     )
+    saved_page = client.get(response.url)
+    assert saved_page.context["assessment"].pk == assessment.pk
+    assert saved_page.context["review_continue_url"] == (
+        reverse("matching:assessment-review-detail", args=[organization.slug, 999])
+        + "?previous=1#assessment-review-title"
+    )
+    assert "data-continue-review" in saved_page.content.decode()
 
 
 @pytest.mark.parametrize(
@@ -313,10 +334,8 @@ def test_approval_keeps_email_preparation_optional(client):
     assert "Prepare outreach email" in review_response.content.decode()
     assert decision_response.redirect_chain == [
         (
-            reverse(
-                "vacancies:vacancy-detail",
-                args=[organization.slug, assessment.requirements.vacancy_id],
-            ),
+            detail_url(organization, assessment)
+            + "?decision=1#assessment-review-title",
             302,
         )
     ]
@@ -369,7 +388,14 @@ def test_non_approval_save_focuses_current_state_and_returns_to_queue(
         "vacancies:vacancy-detail",
         args=[organization.slug, assessment.requirements.vacancy_id],
     )
-    assert response.redirect_chain == [(expected_vacancy_url, 302)]
+    assert response.redirect_chain == [
+        (
+            detail_url(organization, assessment)
+            + "?decision=1#assessment-review-title",
+            302,
+        )
+    ]
+    assert response.context["review_continue_url"] == expected_vacancy_url
     assert "Review complete for the current candidate list" in content
     assert ReviewDecision.objects.get().decision == decision_value
 
@@ -464,3 +490,16 @@ def test_invalid_changed_decision_keeps_editor_open_and_note(client):
     assert response.context["decision_form"]["notes"].value() == note
     assert response.context["decision_form"].errors["notes"]
     assert ReviewDecision.objects.count() == 1
+
+
+def test_next_review_page_marks_candidate_name_for_focus(client):
+    user, organization, candidate, _, profile, _, _, entry = make_workspace()
+    assessment = create_assessment(user, profile, entry)
+    client.force_login(user)
+    response = client.get(detail_url(organization, assessment), {"previous": "1"})
+    content = response.content.decode()
+    assert (
+        '<h1 id="assessment-review-title" data-review-candidate-heading '
+        f'tabindex="-1">{candidate.full_name}</h1>' in content
+    )
+    assert "review-interactions.js?v=mt069" in content

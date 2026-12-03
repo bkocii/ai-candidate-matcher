@@ -7,7 +7,7 @@
 <section class="page-heading action-heading" aria-labelledby="assessment-review-title">
     <div>
         <p class="eyebrow">Recruiter review · {{ vacancy.title }}</p>
-        <h1 id="assessment-review-title">{{ entry.candidate.full_name }}</h1>
+        <h1 id="assessment-review-title"{% if previous_decision_saved %} data-review-candidate-heading tabindex="-1"{% endif %}>{{ entry.candidate.full_name }}</h1>
         <p class="lede">Assessment v{{ assessment.version }} · shortlist #{{ entry.rank }} · profile v{{ assessment.candidate_profile.version }} · requirements v{{ assessment.requirements.version }}</p>
     </div>
     <div class="button-row">
@@ -27,12 +27,6 @@
     </section>
 {% endif %}
 
-{% if previous_decision_saved %}
-    <section class="success-callout confirmation-success" role="status">
-        <div><strong>Decision saved.</strong><p>Continue with the next candidate.</p></div>
-    </section>
-{% endif %}
-
 {% if review_item.inputs_changed %}
     <section class="stale-result-callout" role="alert" aria-labelledby="assessment-stale-title">
         <div>
@@ -48,27 +42,10 @@
 {% endif %}
 
 {% if decision_saved %}
-    <section class="success-callout confirmation-success decision-saved-summary" id="decision-saved" data-page-focus tabindex="-1" aria-labelledby="decision-saved-title">
-        <div>
-            <p class="eyebrow">Decision saved</p>
-            <h2 id="decision-saved-title">{{ current_decision.get_decision_display }} · decision v{{ current_decision.version }}</h2>
-            <p>Your decision is recorded against assessment v{{ assessment.version }}. Later changes create a new immutable version.</p>
-            {% if not outreach_eligibility.can_generate %}<small>{{ outreach_eligibility.reason }}</small>{% endif %}
-        </div>
-        <div class="button-row">
-            {% if current_outreach_draft %}
-                <a class="primary-button" href="{% url 'outreach:outreach-draft-detail' organization.slug current_outreach_draft.pk %}#email-composer">Review prepared email</a>
-            {% elif not entry.candidate.email %}
-                <a class="primary-button" href="{% url 'candidates:candidate-edit' organization.slug entry.candidate.pk %}">Add candidate email</a>
-            {% elif not contact_eligibility.can_proceed %}
-                <a class="primary-button" href="{% url 'candidates:candidate-detail' organization.slug entry.candidate.pk %}#candidate-source-title">Review source and contact</a>
-            {% elif outreach_eligibility.can_generate %}
-                {% include "matching/_email_generation_form.html" %}
-            {% else %}
-                <a class="primary-button" href="{% url 'matching:assessment-review-queue' organization.slug %}?vacancy={{ assessment.requirements.vacancy_id }}&amp;scope=pending">Back to review queue</a>
-            {% endif %}
-        </div>
-    </section>
+<section class="success-callout decision-saved-summary" id="decision-saved" role="status">
+    <div><p class="eyebrow">Decision saved</p><h2>{{ entry.candidate.full_name }}</h2><p>{% if review_finished %}Review complete for the current candidate list.{% else %}Choose when to open the next candidate.{% endif %}</p></div>
+    <div class="button-row"><a class="secondary-button" href="{{ review_continue_url }}">{% if review_finished %}Finish reviewing{% else %}Continue reviewing{% endif %}</a><a class="primary-button" href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}{% if not review_finished %}?decision={{ current_decision.pk }}{% endif %}">{% if review_finished %}Prepare emails{% else %}Prepare email{% endif %}</a></div>
+</section>
 {% endif %}
 
 <section class="assessment-review-workspace" id="assessment-review-summary" aria-label="Assessment review workspace">
@@ -241,8 +218,10 @@
 </section>
 
 <p class="human-review-note">Decisions do not change deterministic ranking or AI evidence. Preparing an email does not send it; opening, copying, or exporting the reviewed version is the explicit final action.</p>
+{% include "outreach/_last_decision_email.html" %}
 {% endblock %}
 
 {% block scripts %}
+    <script src="{% static 'js/review-interactions.js' %}?v=mt069" defer></script>
     {% if assessment_created or decision_saved or decision_form.errors %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}
 {% endblock %}

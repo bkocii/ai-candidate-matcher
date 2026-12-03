@@ -12,3 +12,8 @@ media/
 staticfiles/
 *.log
 deliverables/
+
+# Google OAuth downloads/tokens must never enter source control.
+client_secret*.json
+credentials.json
+token.json

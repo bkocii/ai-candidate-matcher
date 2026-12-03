@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Eligibility check | {{ vacancy.title }}{% endblock %}
 
@@ -53,7 +54,7 @@
     {% if page.object_list %}
         <div class="filter-results">
             {% for result in page.object_list %}
-                <article class="filter-candidate filter-candidate-{% if not result.confirmed_profile %}review{% else %}{{ result.outcome }}{% endif %}">
+                <article id="candidate-{{ result.candidate.pk }}" tabindex="-1"{% if result.candidate.pk == focus_candidate_id %} data-eligibility-focus{% endif %} class="filter-candidate filter-candidate-{% if not result.confirmed_profile %}review{% else %}{{ result.outcome }}{% endif %}">
                     <header>
                         <div>
                             <p class="eyebrow">Candidate</p>
@@ -122,3 +123,5 @@
     </section>
 {% endif %}
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/review-interactions.js' %}?v=mt069" defer></script>{% endblock %}

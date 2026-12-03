@@ -301,10 +301,18 @@ def candidate_filter_report(request, organization_slug: str, vacancy_id: int):
     latest_run = None
     latest_run_staleness = None
     eligibility_rule_count = 0
+    focus_candidate_id = None
     if requirements is not None:
         eligibility_rule_count = requirements.hard_constraint_rules.count()
         report = filter_candidates(requirements=requirements, user=request.user)
-        page = Paginator(report.results, 25).get_page(request.GET.get("page"))
+        page_number = request.GET.get("page")
+        requested_candidate = request.GET.get("candidate")
+        for index, result in enumerate(report.results):
+            if str(result.candidate.pk) == requested_candidate:
+                focus_candidate_id = result.candidate.pk
+                page_number = index // 25 + 1
+                break
+        page = Paginator(report.results, 25).get_page(page_number)
         latest_run = (
             MatchRun.objects.for_organization(organization)
             .filter(requirements__vacancy=vacancy)
@@ -328,6 +336,7 @@ def candidate_filter_report(request, organization_slug: str, vacancy_id: int):
             "latest_run": latest_run,
             "latest_run_staleness": latest_run_staleness,
             "eligibility_rule_count": eligibility_rule_count,
+            "focus_candidate_id": focus_candidate_id,
         },
     )
 
@@ -506,11 +515,24 @@ def assessment_review_queue(request, organization_slug: str):
         scope = "exceptions"
     profile_exceptions = queue.profile_exceptions if scope == "exceptions" else ()
     if scope == "exceptions":
-        selected_items = [item for item in queue.items if item.actionable_exception]
+        profile_candidate_ids = {
+            item.profile.candidate_id for item in profile_exceptions
+        }
+        selected_items = [
+            item
+            for item in queue.items
+            if item.actionable_exception
+            and item.assessment.shortlist_entry.candidate_id
+            not in profile_candidate_ids
+        ]
     elif scope == "attention":
         selected_items = [item for item in queue.items if item.needs_attention]
     elif scope == "pending":
-        selected_items = [item for item in queue.items if item.decision_pending]
+        selected_items = [
+            item
+            for item in queue.items
+            if item.decision_pending and not item.actionable_exception
+        ]
     elif scope == "completed":
         selected_items = [
             item for item in queue.items if item.current_decision is not None
@@ -588,11 +610,42 @@ def assessment_review_detail(
         latest_decision
         if latest_decision is not None
         and latest_decision.assessment_id == assessment.pk
+        and not review_item.inputs_changed
         else None
     )
     decision_saved = current_decision is not None and request.GET.get(
         "decision"
     ) == str(current_decision.version)
+    review_continue_url = None
+    review_finished = False
+    if decision_saved:
+        queue = build_assessment_review_queue(
+            organization=organization,
+            user=request.user,
+            vacancy=assessment.requirements.vacancy,
+        )
+        next_item = next(
+            (
+                item
+                for item in queue.items
+                if item.assessment.pk != assessment.pk
+                and item.decision_pending
+                and not item.inputs_changed
+            ),
+            None,
+        )
+        review_finished = next_item is None
+        if next_item is not None:
+            next_url = reverse(
+                "matching:assessment-review-detail",
+                args=[organization.slug, next_item.assessment.pk],
+            )
+            review_continue_url = f"{next_url}?previous=1#assessment-review-title"
+        else:
+            review_continue_url = reverse(
+                "vacancies:vacancy-detail",
+                args=[organization.slug, assessment.requirements.vacancy_id],
+            )
     if latest_decision is None:
         outreach_eligibility = OutreachDraftEligibility(
             False,
@@ -656,6 +709,9 @@ def assessment_review_detail(
             "run": assessment.shortlist_entry.match_run,
             "assessment_created": request.GET.get("created") == "1",
             "previous_decision_saved": request.GET.get("previous") == "1",
+            "last_email_decision": current_decision if decision_saved else None,
+            "review_finished": review_finished,
+            "review_continue_url": review_continue_url,
         },
     )
 
@@ -695,32 +751,11 @@ def assessment_review_decide(
         else:
             saved_decision = decision
     if saved_decision is not None:
-        queue = build_assessment_review_queue(
-            organization=organization,
-            user=request.user,
-            vacancy=assessment.requirements.vacancy,
+        detail_url = reverse(
+            "matching:assessment-review-detail", args=[organization.slug, assessment.pk]
         )
-        next_item = next(
-            (
-                item
-                for item in queue.items
-                if item.assessment.pk != assessment.pk
-                and item.decision_pending
-                and not item.inputs_changed
-            ),
-            None,
-        )
-        if next_item is not None:
-            next_url = reverse(
-                "matching:assessment-review-detail",
-                args=[organization.slug, next_item.assessment.pk],
-            )
-            return redirect(f"{next_url}?previous=1#assessment-review-summary")
-        messages.info(request, "Review complete for the current candidate list.")
         return redirect(
-            "vacancies:vacancy-detail",
-            organization_slug=organization.slug,
-            vacancy_id=assessment.requirements.vacancy_id,
+            f"{detail_url}?decision={saved_decision.version}#assessment-review-title"
         )
     return assessment_review_detail(
         request,

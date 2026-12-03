@@ -522,7 +522,7 @@ def test_vacancy_assessment_stays_in_place_and_updates_results(client):
         ),
         {"decision": "approved", "notes": ""},
     )
-    assert response.url == vacancy_url
+    assert response.url == review_url + "?decision=1#assessment-review-title"
     assert (
         "View review"
         in client.get(vacancy_url, {"candidates": "approved"}).content.decode()

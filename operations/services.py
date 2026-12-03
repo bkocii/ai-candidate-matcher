@@ -22,6 +22,7 @@ from operations.models import BackgroundJob, BackgroundTask
 from operations.profile_failures import profile_evidence_failure_code
 from organizations.models import Organization
 from organizations.permissions import (
+    has_organization_access,
     require_organization_access,
     require_organization_object_access,
 )
@@ -49,6 +50,7 @@ def _create_job(
     scope_id: int,
     key: str,
     targets: list[tuple[str, int]],
+    preparation_options: dict | None = None,
 ) -> QueueResult:
     with transaction.atomic():
         Organization.objects.select_for_update().get(pk=organization.pk)
@@ -63,6 +65,7 @@ def _create_job(
             scope_id=scope_id,
             idempotency_key=key,
             total_count=len(targets),
+            preparation_options=preparation_options or {},
             created_by=user,
         )
         BackgroundTask.objects.bulk_create(
@@ -447,8 +450,14 @@ def process_next_background_task(
     try:
         if task.target_type == BackgroundTask.TargetType.CANDIDATE_DOCUMENT:
             _process_profile_task(task, gateway)
-        else:
+        elif task.target_type == BackgroundTask.TargetType.REVIEW_DECISION:
+            from outreach.preparation import process_email_preparation_task
+
+            process_email_preparation_task(task, gateway)
+        elif task.target_type == BackgroundTask.TargetType.SHORTLIST_ENTRY:
             _process_assessment_task(task, gateway)
+        else:
+            raise ValidationError("Unsupported background target.")
     except AIGatewayError as error:
         _complete_task(
             task,
@@ -459,7 +468,11 @@ def process_next_background_task(
         _complete_task(
             task,
             status=BackgroundTask.Status.FAILED,
-            failure_code="authorization_failed",
+            failure_code=(
+                "target_authorization_failed"
+                if has_organization_access(task.job.created_by, task.job.organization)
+                else "authorization_failed"
+            ),
         )
     except CandidateProfileEvidenceError as error:
         _complete_task(

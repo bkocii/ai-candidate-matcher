@@ -1,0 +1,9 @@
+{% if last_email_decision %}
+<dialog class="email-decision-dialog" data-email-followup="{{ last_email_decision.pk }}" aria-labelledby="email-followup-title" aria-describedby="email-followup-description">
+    <p class="eyebrow">{% if review_finished %}Review complete{% else %}Decision saved{% endif %}</p>
+    <h2 id="email-followup-title">{% if review_finished %}Finished reviewing{% else %}Email {{ last_email_decision.shortlist_entry.candidate.full_name }}?{% endif %}</h2>
+    <p id="email-followup-description">{% if review_finished %}Prepare emails for the decided candidates, or finish and return to the vacancy.{% else %}Prepare a draft now, or continue reviewing and prepare emails together later.{% endif %} Nothing is sent automatically.</p>
+    <div class="button-row"><a class="secondary-button" data-continue-review href="{{ review_continue_url }}" autofocus>{% if review_finished %}Finish reviewing{% else %}Continue reviewing{% endif %}</a><a class="primary-button" data-prepare-followup-email href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}{% if not review_finished %}?decision={{ last_email_decision.pk }}{% endif %}">{% if review_finished %}Prepare emails{% else %}Prepare email{% endif %}</a></div>
+</dialog>
+<noscript><p class="section-note">{% if review_finished %}Review complete.{% else %}Decision saved for {{ last_email_decision.shortlist_entry.candidate.full_name }}.{% endif %} <a href="{% url 'outreach:vacancy-emails' organization.slug vacancy.pk %}">Prepare emails</a> or return to the vacancy.</p></noscript>
+{% endif %}

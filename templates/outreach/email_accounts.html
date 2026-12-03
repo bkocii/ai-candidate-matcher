@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Email accounts | {{ organization.name }}{% endblock %}
+{% block content %}
+<section class="page-heading action-heading"><div><p class="eyebrow">{{ organization.name }} · Settings</p><h1>Email accounts</h1><p>One shared Gmail sender for this organization. Active recruiters can explicitly send reviewed candidate emails from this account.</p></div><a class="secondary-button" href="{% url 'outreach:organization-emails' organization.slug %}">Candidate emails</a></section>
+<section class="report-section">
+{% if notice %}<p role="status">{{ notice }}</p>{% endif %}{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+{% if account.is_active %}<h2>{{ account.email }}</h2><p>{% if account.needs_reconnect %}<strong>Reconnect required.</strong> Ask an administrator to authorize this mailbox again.{% else %}Connected · default sender{% endif %}</p>{% else %}<h2>No Gmail account connected</h2>{% endif %}
+{% if administrator %}
+{% if configured %}<form method="post">{% csrf_token %}<p>Connecting authorizes all active recruiters in {{ organization.name }} to send reviewed emails from the chosen account. Connecting does not send email.</p><button class="primary-button" name="action" value="connect">{% if account.is_active %}Reconnect or change Gmail{% else %}Connect Gmail{% endif %}</button></form>{% else %}<p>The application administrator must configure Gmail before you can connect an account.</p>{% endif %}
+{% if account.is_active %}<details class="review-secondary-detail"><summary>Disconnect Gmail</summary><p>This removes the stored authorization and blocks further sends through this account. Previous send records remain. You can also remove Candidate Matcher access in your Google account.</p><form method="post">{% csrf_token %}<button class="secondary-button" name="action" value="disconnect">Disconnect this organization mailbox</button></form></details>{% endif %}
+{% else %}<p>An organization administrator manages this shared sender.</p>{% endif %}
+<p>Replies arrive in this Gmail mailbox. Candidate Matcher does not read your inbox. During Google's Testing phase, authorization may expire after seven days and require reconnecting.</p>
+</section>
+<details class="review-secondary-detail"><summary>Account history</summary><ul>{% for event in events %}<li>{{ event.action|capfirst }} · {{ event.actor.get_username|default:"Former user" }} · {{ event.created_at|date:"Y-m-d H:i" }}</li>{% empty %}<li>No account changes recorded.</li>{% endfor %}</ul></details>
+{% endblock %}

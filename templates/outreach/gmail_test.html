@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Test Gmail | {{ organization.name }}{% endblock %}
+{% block content %}
+<section class="page-heading"><p class="eyebrow">{{ organization.name }} · Local connection test</p><h1>Test Gmail</h1><p>Connect your own Gmail account and send one fixed test message to yourself. Candidate emails are not connected.</p><a href="{% url 'outreach:organization-emails' organization.slug %}">Back to candidate emails</a></section>
+<section class="report-section">
+{% if notice %}<p role="status">{{ notice }}</p>{% endif %}{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+{% if not configured %}<h2>Configure Gmail first</h2><p>Add the Gmail test settings to your local .env and restart the server. See docs/gmail_test_setup.md.</p>{% endif %}
+<p>Authorized redirect URI: <code>{{ redirect_uri }}</code></p>
+{% if connection %}
+<h2>Connected: {{ connection.email }}</h2><p>This temporary connection belongs to your signed-in session and this workspace. It expires within an hour. Closing this connection removes the local token; Google account permissions can also be removed in your Google account.</p>
+{% if connection.send_nonce %}<p><strong>To:</strong> {{ connection.email }}<br><strong>Subject:</strong> Candidate Matcher — Gmail connection test</p><blockquote>Your Gmail connection to Candidate Matcher works.<br><br>This is a test message. No candidate information is included.</blockquote>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="send"><input type="hidden" name="nonce" value="{{ connection.send_nonce }}"><button class="primary-button" type="submit">Send this test email to myself</button></form>{% else %}<p>This test action has been used. Reconnect if you need another test.</p>{% endif %}
+<form method="post">{% csrf_token %}<button class="secondary-button" name="action" value="disconnect">Disconnect local session</button></form>
+{% endif %}
+{% if configured %}<form method="post">{% csrf_token %}<button class="secondary-button" name="action" value="connect">{% if connection %}Reconnect Gmail{% else %}Connect Gmail{% endif %}</button></form>{% endif %}
+</section>
+{% endblock %}

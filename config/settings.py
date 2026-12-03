@@ -314,3 +314,20 @@ AI_TOOLKIT = {
 AI_GATEWAY_FACTORY = os.getenv(
     "AI_GATEWAY_FACTORY", "ai_gateway.toolkit.ToolkitAIGateway"
 ).strip()
+
+# Local Gmail smoke test only. Candidate sending remains disconnected.
+GMAIL_TEST_ENABLED = env_bool("GMAIL_TEST_ENABLED", default=False)
+GMAIL_TEST_CLIENT_ID = os.getenv("GMAIL_TEST_CLIENT_ID", "")
+GMAIL_TEST_CLIENT_SECRET = os.getenv("GMAIL_TEST_CLIENT_SECRET", "")
+GMAIL_TEST_REDIRECT_URI = os.getenv(
+    "GMAIL_TEST_REDIRECT_URI", "http://127.0.0.1:8000/integrations/gmail/callback/"
+)
+
+# Explicitly enabled integrated Gmail; credentials are platform configuration.
+GMAIL_ENABLED = env_bool("GMAIL_ENABLED", default=False)
+GMAIL_CLIENT_ID = os.getenv("GMAIL_CLIENT_ID", "")
+GMAIL_CLIENT_SECRET = os.getenv("GMAIL_CLIENT_SECRET", "")
+GMAIL_REDIRECT_URI = os.getenv(
+    "GMAIL_REDIRECT_URI", "http://127.0.0.1:8000/integrations/gmail/account/callback/"
+)
+GMAIL_TOKEN_ENCRYPTION_KEY = os.getenv("GMAIL_TOKEN_ENCRYPTION_KEY", "")

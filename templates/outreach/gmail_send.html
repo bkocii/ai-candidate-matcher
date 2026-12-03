@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Send email | {{ candidate.full_name }}{% endblock %}
+{% block content %}
+<section class="page-heading action-heading"><div><p class="eyebrow">{{ draft.shortlist_entry.match_run.requirements.vacancy.title }} · Gmail</p><h1>Send email to {{ candidate.full_name }}</h1><p>Review this exact saved draft before sending. Internal decision notes are not included.</p></div><a class="secondary-button" href="{% url 'outreach:outreach-draft-detail' organization.slug draft.pk %}">Back to draft</a></section>
+<section class="report-section" id="send-email">
+{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+{% if delivery %}<h2>{{ delivery.get_status_display }}</h2><p>From {{ delivery.sender }} to {{ delivery.recipient }} · draft v{{ delivery.draft.version }} · {{ delivery.actor.get_username|default:"Former user" }} · {{ delivery.created_at|date:"Y-m-d H:i" }}</p><p>{% if delivery.status == "accepted" %}Gmail accepted this email. Inbox delivery and reading are not confirmed.{% elif delivery.status == "failed" %}No message acceptance was recorded. {{ delivery.failure_code }}. Ask an administrator to check the account if needed.{% else %}Do not resend. Check the sender's Gmail Sent folder. This attempt remains blocked to prevent duplicate messages.{% endif %}</p><p>This decision already has a send attempt. Editing a draft or reconnecting Gmail does not allow a duplicate send.</p>
+{% else %}
+{% if not eligibility.can_proceed %}<p role="alert">{{ eligibility.reason }}</p>{% endif %}
+{% if not account %}<p>No usable Gmail sender. <a href="{% url 'outreach:email-accounts' organization.slug %}">Check email accounts</a>.</p>{% endif %}
+{% endif %}
+<p><strong>From:</strong> {% if delivery %}{{ delivery.sender }}{% else %}{{ account.email|default:"No connected account" }}{% endif %}<br><strong>To:</strong> {% if delivery %}{{ delivery.recipient }}{% else %}{{ candidate.email }}{% endif %}</p>
+<h2>{{ display_draft.subject }}</h2><p class="outreach-body">{{ display_draft.body }}</p>
+{% if not gmail_configured %}<p>Gmail sending is disabled or not configured. Contact the application administrator.</p>{% endif %}
+{% if ready and external_handoff %}<p role="note">This draft was previously opened, copied or exported. Check whether it was already sent before using Gmail.</p>{% endif %}
+{% if ready %}<form method="post">{% csrf_token %}<input type="hidden" name="confirmation" value="{{ confirmation }}"><p>This action approves draft v{{ draft.version }} and sends it through {{ account.email }} to {{ candidate.email }}.</p><button class="primary-button" type="submit" name="action" value="send">Approve and send email</button></form>{% endif %}
+</section>
+{% endblock %}

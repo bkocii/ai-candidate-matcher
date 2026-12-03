@@ -146,3 +146,36 @@ def test_changed_requirements_return_decided_candidate_to_review():
     confirm_requirements_draft(requirements=draft, user=user)
     vacancy.refresh_from_db()
     assert vacancy_decision_states(vacancy=vacancy)[candidate.pk].changed
+
+
+def test_excluded_candidate_with_previous_decision_is_not_duplicated_in_shortlist(
+    client,
+):
+    from tests.test_matching_filtering import add_location_rule
+    from vacancies.services import (
+        confirm_requirements_draft,
+        create_next_requirements_draft,
+    )
+
+    user, organization, candidate, _, profile, vacancy, _, entry = make_workspace()
+    assessment = create_assessment(user, profile, entry)
+    decision = record_review_decision(
+        assessment=assessment, user=user, decision="rejected", notes="Reviewed"
+    )
+    draft, _ = create_next_requirements_draft(vacancy=vacancy, user=user)
+    add_location_rule(requirements=draft, user=user, expected_value="Peja")
+    confirm_requirements_draft(requirements=draft, user=user)
+    generate_shortlist(requirements=draft, user=user)
+    client.force_login(user)
+    response = client.get(
+        reverse("vacancies:vacancy-detail", args=[organization.slug, vacancy.pk])
+    )
+    assert response.context["visible_review_entries"] == []
+    assert response.context["pending_review_count"] == 0
+    attention = response.context["candidate_attention"]
+    assert len(attention) == 1
+    assert attention[0]["previous_review_decision"] == decision
+    content = response.content.decode()
+    assert "View previous decision (historical)" in content
+    assert f"?candidate={candidate.pk}#candidate-{candidate.pk}" in content
+    assert "View previous review" not in content

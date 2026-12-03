@@ -281,10 +281,51 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
                 and latest_decision.assessment_id == entry.latest_assessment.pk
                 else None
             )
+    candidate_attention = []
+    if current_requirements is not None:
+        filter_report = filter_candidates(
+            requirements=current_requirements,
+            user=request.user,
+        )
+        for result in filter_report.results:
+            latest_profile = next(iter(result.candidate.profile_versions.all()), None)
+            if result.confirmed_profile is None:
+                candidate_attention.append(
+                    {
+                        "result": result,
+                        "status": "Profile not confirmed",
+                        "reason": "Confirm the extracted profile before matching.",
+                        "latest_profile": latest_profile,
+                    }
+                )
+            elif result.outcome == FilterOutcome.REVIEW:
+                candidate_attention.append(
+                    {
+                        "result": result,
+                        "status": "Eligibility needs review",
+                        "reason": "One or more eligibility facts are not recorded.",
+                        "latest_profile": latest_profile,
+                    }
+                )
+            elif result.outcome == FilterOutcome.FAILED:
+                candidate_attention.append(
+                    {
+                        "result": result,
+                        "status": "Not eligible",
+                        "reason": "A confirmed fact fails an eligibility rule.",
+                        "latest_profile": latest_profile,
+                    }
+                )
+    attention_candidate_ids = {
+        item["result"].candidate.pk for item in candidate_attention
+    }
     decision_states = vacancy_decision_states(vacancy=vacancy)
     review_groups = {"pending": [], "approved": [], "revisit": [], "rejected": []}
     seen_candidates = set()
     for entry in latest_match_entries:
+        if entry.candidate_id in attention_candidate_ids:
+            seen_candidates.add(entry.candidate_id)
+            continue
         entry.is_current_shortlist_entry = True
         seen_candidates.add(entry.candidate_id)
         state = decision_states.get(entry.candidate_id)
@@ -299,7 +340,7 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
     # A decided candidate remains visible even after falling outside the top-N
     # shortlist. The old rank is not presented as a current ranking.
     for candidate_id, state in decision_states.items():
-        if candidate_id in seen_candidates:
+        if candidate_id in seen_candidates or candidate_id in attention_candidate_ids:
             continue
         entry = state.decision.shortlist_entry
         entry.is_current_shortlist_entry = False
@@ -310,6 +351,9 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
         review_groups["pending" if state.changed else state.decision.decision].append(
             entry
         )
+    for item in candidate_attention:
+        state = decision_states.get(item["result"].candidate.pk)
+        item["previous_review_decision"] = state.decision if state else None
     review_scope = request.GET.get("candidates", "pending")
     if review_scope not in review_groups:
         review_scope = "pending"
@@ -355,41 +399,6 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
         for entry in latest_match_entries:
             task = tasks_by_entry.get(entry.pk)
             entry.assessment_task_status = task.status if task else ""
-    candidate_attention = []
-    if current_requirements is not None:
-        filter_report = filter_candidates(
-            requirements=current_requirements,
-            user=request.user,
-        )
-        for result in filter_report.results:
-            latest_profile = next(iter(result.candidate.profile_versions.all()), None)
-            if result.confirmed_profile is None:
-                candidate_attention.append(
-                    {
-                        "result": result,
-                        "status": "Profile not confirmed",
-                        "reason": "Confirm the extracted profile before matching.",
-                        "latest_profile": latest_profile,
-                    }
-                )
-            elif result.outcome == FilterOutcome.REVIEW:
-                candidate_attention.append(
-                    {
-                        "result": result,
-                        "status": "Eligibility needs review",
-                        "reason": "One or more eligibility facts are not recorded.",
-                        "latest_profile": latest_profile,
-                    }
-                )
-            elif result.outcome == FilterOutcome.FAILED:
-                candidate_attention.append(
-                    {
-                        "result": result,
-                        "status": "Not eligible",
-                        "reason": "A confirmed fact fails an eligibility rule.",
-                        "latest_profile": latest_profile,
-                    }
-                )
     historical_runs_query = MatchRun.objects.for_organization(organization).filter(
         requirements__vacancy=vacancy
     )
@@ -433,7 +442,9 @@ def vacancy_detail(request, organization_slug: str, vacancy_id: int):
             "latest_match_entries": latest_match_entries,
             "visible_review_entries": review_groups[review_scope],
             "candidate_review_tabs": candidate_review_tabs,
+            "last_email_decision": None,
             "candidate_review_scope": review_scope,
+            "has_vacancy_decisions": bool(decision_states),
             "pending_review_count": len(review_groups["pending"]),
             "assessment_job": assessment_job,
             "assessment_processing": assessment_processing,
