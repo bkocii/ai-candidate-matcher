@@ -376,7 +376,7 @@ class GmailAccountEvent(models.Model):
 
 
 class GmailDelivery(models.Model):
-    """Durable single-send claim for a decision across all its draft revisions."""
+    """Immutable attempt snapshots; per-decision sequence fences retries."""
 
     class Status(models.TextChoices):
         SENDING = "sending", "Sending / outcome not yet confirmed"
@@ -384,9 +384,11 @@ class GmailDelivery(models.Model):
         FAILED = "failed", "Failed · not accepted"
         UNKNOWN = "unknown", "Outcome unknown · check Gmail before any follow-up"
 
-    decision = models.OneToOneField(
-        ReviewDecision, on_delete=models.CASCADE, related_name="gmail_delivery"
+    decision = models.ForeignKey(
+        ReviewDecision, on_delete=models.CASCADE, related_name="gmail_deliveries"
     )
+    attempt = models.PositiveIntegerField(default=1)
+    retry_after = models.DateTimeField(null=True, blank=True)
     draft = models.ForeignKey(
         OutreachDraft, on_delete=models.CASCADE, related_name="gmail_deliveries"
     )
@@ -411,7 +413,13 @@ class GmailDelivery(models.Model):
                     status__in=["sending", "accepted", "failed", "unknown"]
                 ),
                 name="gmail_delivery_valid_status",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["decision", "attempt"], name="gmail_unique_decision_attempt"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(attempt__gte=1), name="gmail_attempt_positive"
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -424,10 +432,88 @@ class GmailDelivery(models.Model):
                 "sender",
                 "recipient",
                 "account_generation",
+                "attempt",
                 "created_at",
             )
             if any(getattr(previous, key) != getattr(self, key) for key in snapshot):
                 raise ValidationError("Gmail delivery snapshots are immutable.")
             if previous.status != self.Status.SENDING:
                 raise ValidationError("A completed Gmail outcome cannot be rewritten.")
+        super().save(*args, **kwargs)
+
+    @property
+    def reconciliation(self):
+        events = list(self.resolutions.all())
+        return events[0] if events else None
+
+    @property
+    def status_label(self):
+        resolution = self.reconciliation
+        if resolution:
+            if resolution.outcome == "sent":
+                return "Sent · confirmed by recruiter"
+            if self.status in {self.Status.SENDING, self.Status.UNKNOWN}:
+                return "Unconfirmed · checked in Gmail"
+        return self.get_status_display()
+
+    @property
+    def failure_message(self):
+        return {
+            "reconnect_required": (
+                "Ask an administrator to reconnect Gmail before retrying."
+            ),
+            "authorization_unavailable": (
+                "Gmail authorization was unavailable. Check the account."
+            ),
+            "mailbox_changed": "The sender changed. Review the current account.",
+            "inputs_changed": (
+                "Candidate details or contact permission changed. Review them."
+            ),
+            "provider_rejected_400": "Gmail rejected the message. Review its content.",
+            "provider_rejected_403": "Check account permissions or sending limits.",
+            "provider_rejected_404": "Gmail could not find the mailbox resource.",
+            "provider_rejected_429": (
+                "Gmail's sending limit was reached. Wait before retrying; "
+                "the limit may last longer."
+            ),
+        }.get(
+            self.failure_code,
+            "Message acceptance is unconfirmed. Check Gmail before any follow-up.",
+        )
+
+
+class GmailDeliveryResolution(models.Model):
+    """Append-only human evidence; never rewrites a provider outcome."""
+
+    class Outcome(models.TextChoices):
+        SENT = "sent", "Found in Gmail Sent"
+        NOT_FOUND = "not_found", "Checked Gmail, still unconfirmed"
+
+    delivery = models.ForeignKey(
+        GmailDelivery, on_delete=models.CASCADE, related_name="resolutions"
+    )
+    sequence = models.PositiveIntegerField()
+    outcome = models.CharField(max_length=20, choices=Outcome.choices)
+    notes = models.TextField(validators=[MaxLengthValidator(1000)])
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-sequence", "-pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["delivery", "sequence"], name="gmail_unique_resolution_sequence"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(outcome__in=["sent", "not_found"]),
+                name="gmail_resolution_valid_outcome",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Gmail resolution history is immutable.")
+        self.full_clean()
         super().save(*args, **kwargs)

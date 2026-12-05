@@ -365,3 +365,5 @@ tests, Ruff lint/format checks, and dependency compatibility verification.
 Optional local Gmail connection/self-email test: see [setup](docs/gmail_test_setup.md). Candidate sending remains unchanged.
 
 Organization Gmail accounts and explicit individual sending: [setup and manual retest](docs/gmail_setup.md). Requires outreach migration 0004 and separate platform Gmail settings/encryption key.
+
+MT-075 adds explicit safe Gmail retries and immutable manual outcome checks. Apply outreach migration 0005; existing Gmail settings and connections stay in use. See [Gmail setup](docs/gmail_setup.md).

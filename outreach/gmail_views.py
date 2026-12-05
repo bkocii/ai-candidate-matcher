@@ -127,7 +127,29 @@ def gmail_send(request, organization_slug, draft_id):
     organization, draft = _organization_and_draft(request, organization_slug, draft_id)
     error = ""
     delivery = gmail.delivery_for(draft)
-    if request.method == "POST":
+    if request.method == "POST" and request.POST.get("action") in {
+        "resolve_sent",
+        "resolve_not_found",
+    }:
+        try:
+            gmail.reconcile_delivery(
+                draft=draft,
+                user=request.user,
+                confirmation=request.POST.get("resolution_confirmation", ""),
+                outcome="sent"
+                if request.POST["action"] == "resolve_sent"
+                else "not_found",
+                notes=request.POST.get("resolution_notes", ""),
+            )
+        except ValidationError as exception:
+            error = "; ".join(exception.messages)
+        else:
+            return redirect(
+                "outreach:gmail-send",
+                organization_slug=organization.slug,
+                draft_id=draft.pk,
+            )
+    elif request.method == "POST":
         if request.POST.get("action") != "send":
             error = "Use the explicit Approve and send email button."
         else:
@@ -149,7 +171,10 @@ def gmail_send(request, organization_slug, draft_id):
     eligibility = assess_email_app_eligibility(draft=draft, user=request.user)
     delivery = gmail.delivery_for(draft)
     ready = bool(
-        gmail.configured() and account and eligibility.can_proceed and not delivery
+        gmail.configured()
+        and account
+        and eligibility.can_proceed
+        and (not delivery or gmail.retry_allowed(delivery))
     )
     return render(
         request,
@@ -158,12 +183,25 @@ def gmail_send(request, organization_slug, draft_id):
             "organization": organization,
             "draft": draft,
             "candidate": draft.shortlist_entry.candidate,
-            "display_draft": delivery.draft if delivery else draft,
+            "display_draft": draft if ready or not delivery else delivery.draft,
             "account": account,
             "delivery": delivery,
             "error": error,
             "eligibility": eligibility,
             "ready": ready,
+            "is_retry": bool(delivery and ready),
+            "can_reconcile": gmail.can_reconcile(delivery),
+            "resolution_confirmation": gmail.resolution_token(delivery, request.user)
+            if gmail.can_reconcile(delivery)
+            else "",
+            "resolution_notes": request.POST.get("resolution_notes", ""),
+            "resolution_error": request.POST.get("action")
+            in {"resolve_sent", "resolve_not_found"},
+            "delivery_history": draft.review_decision.gmail_deliveries.select_related(
+                "actor", "draft"
+            )
+            .prefetch_related("resolutions__actor")
+            .order_by("-attempt", "-pk"),
             "gmail_configured": gmail.configured(),
             "external_handoff": draft.manual_actions.exists(),
             "confirmation": gmail.confirmation_token(draft, account, request.user)

@@ -22,6 +22,8 @@ def vacancy_email_rows(*, vacancy, user, include_history=False):
     deliveries = {
         item.decision_id: item
         for item in GmailDelivery.objects.filter(decision_id__in=decision_ids)
+        .prefetch_related("resolutions")
+        .order_by("attempt", "pk")
     }
     drafts = {}
     for draft in (
@@ -90,7 +92,7 @@ def vacancy_email_rows(*, vacancy, user, include_history=False):
             status = "Not prepared"
         gmail_delivery = deliveries.get(decision.pk)
         if gmail_delivery and not historical and not reason:
-            status = gmail_delivery.get_status_display()
+            status = gmail_delivery.status_label
         rows.append(
             {
                 "historical": historical,

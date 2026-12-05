@@ -6,6 +6,7 @@ import json
 import secrets
 import time
 import uuid
+from datetime import timedelta
 from email.message import EmailMessage
 from urllib.parse import urlsplit
 
@@ -32,6 +33,7 @@ from outreach.models import (
     GmailAccount,
     GmailAccountEvent,
     GmailDelivery,
+    GmailDeliveryResolution,
     OutreachDraftApproval,
 )
 from outreach.workflow import _load_locked_draft, assess_email_app_eligibility
@@ -187,11 +189,17 @@ def account_for(organization):
 
 
 def delivery_for(draft):
-    return GmailDelivery.objects.filter(decision_id=draft.review_decision_id).first()
+    return (
+        GmailDelivery.objects.filter(decision_id=draft.review_decision_id)
+        .order_by("-attempt", "-pk")
+        .first()
+    )
 
 
 def confirmation_values(draft, account, user):
+    previous = delivery_for(draft)
     return {
+        "previous_attempt": previous.pk if previous else 0,
         "draft": draft.pk,
         "decision": draft.review_decision_id,
         "organization": draft.organization.pk,
@@ -238,9 +246,10 @@ def claim_delivery(draft, user, confirmation):
             "The recipient, sender or draft changed. Review the email again."
         )
     validate_email(values["recipient"])
-    if delivery_for(draft):
+    previous = delivery_for(draft)
+    if previous and not retry_allowed(previous):
         raise ValidationError(
-            "A send attempt already exists for this decision. Check its history."
+            "A send attempt already exists and cannot be retried. Check its history."
         )
     OutreachDraftApproval.objects.get_or_create(
         draft=draft,
@@ -252,6 +261,7 @@ def claim_delivery(draft, user, confirmation):
     )
     return GmailDelivery.objects.create(
         decision=draft.review_decision,
+        attempt=previous.attempt + 1 if previous else 1,
         draft=draft,
         actor=user,
         sender=account.email,
@@ -311,11 +321,11 @@ def provider_send(token, delivery):
             json={"raw": base64.urlsafe_b64encode(message.as_bytes()).decode()},
             timeout=20,
         )
-        if 400 <= response.status_code < 500:
+        if response.status_code in {400, 401, 403, 404, 429}:
             code = (
                 "reconnect_required"
                 if response.status_code == 401
-                else "provider_rejected"
+                else f"provider_rejected_{response.status_code}"
             )
             raise GmailUnavailableError(code)
         response.raise_for_status()
@@ -362,8 +372,108 @@ def send_draft(*, draft, user, confirmation):
     except Exception:
         delivery.status = GmailDelivery.Status.UNKNOWN
         delivery.failure_code = "send_unconfirmed"
+    if delivery.failure_code == "provider_rejected_429":
+        delivery.retry_after = timezone.now() + timedelta(seconds=60)
     delivery.completed_at = timezone.now()
     delivery.save(
-        update_fields=["status", "failure_code", "provider_message_id", "completed_at"]
+        update_fields=[
+            "status",
+            "failure_code",
+            "provider_message_id",
+            "completed_at",
+            "retry_after",
+        ]
     )
     return delivery
+
+
+SAFE_RETRY_CODES = {
+    "reconnect_required",
+    "authorization_unavailable",
+    "mailbox_changed",
+    "inputs_changed",
+    "provider_rejected_400",
+    "provider_rejected_403",
+    "provider_rejected_404",
+    "provider_rejected_429",
+}
+
+
+def retry_allowed(delivery):
+    return bool(
+        delivery.status == GmailDelivery.Status.FAILED
+        and delivery.failure_code in SAFE_RETRY_CODES
+        and not delivery.provider_message_id
+        and not GmailDelivery.objects.filter(
+            decision_id=delivery.decision_id, status=GmailDelivery.Status.ACCEPTED
+        ).exists()
+        and not GmailDeliveryResolution.objects.filter(
+            delivery__decision_id=delivery.decision_id, outcome="sent"
+        ).exists()
+        and (delivery.retry_after is None or delivery.retry_after <= timezone.now())
+    )
+
+
+def can_reconcile(delivery):
+    if not delivery or delivery.resolutions.filter(outcome="sent").exists():
+        return False
+    return bool(
+        delivery.status == GmailDelivery.Status.UNKNOWN
+        or (
+            delivery.status == GmailDelivery.Status.FAILED
+            and delivery.failure_code not in SAFE_RETRY_CODES
+        )
+        or (
+            delivery.status == GmailDelivery.Status.SENDING
+            and delivery.created_at <= timezone.now() - timedelta(minutes=10)
+        )
+    )
+
+
+def resolution_values(delivery, user):
+    last = delivery.reconciliation
+    return {
+        "delivery": delivery.pk,
+        "user": user.pk,
+        "organization": delivery.draft.organization.pk,
+        "revision": last.pk if last else 0,
+    }
+
+
+def resolution_token(delivery, user):
+    return signing.dumps(resolution_values(delivery, user), salt="gmail-resolution-v1")
+
+
+@transaction.atomic
+@sensitive_variables()
+def reconcile_delivery(*, draft, user, confirmation, outcome, notes):
+    require_organization_object_access(user, draft)
+    Organization.objects.select_for_update().get(pk=draft.organization.pk)
+    delivery = delivery_for(draft)
+    if not can_reconcile(delivery):
+        raise ValidationError(
+            "This attempt is already resolved or is still processing."
+        )
+    try:
+        values = signing.loads(confirmation, salt="gmail-resolution-v1", max_age=600)
+    except signing.BadSignature:
+        raise ValidationError(
+            "The outcome confirmation expired. Reload and check again."
+        ) from None
+    if values != resolution_values(delivery, user):
+        raise ValidationError(
+            "The attempt or its history changed. Reload before recording the outcome."
+        )
+    if outcome not in GmailDeliveryResolution.Outcome.values:
+        raise ValidationError("Select a supported Gmail check result.")
+    notes = notes.strip()
+    if len(notes) < 5 or len(notes) > 1000:
+        raise ValidationError("Describe what you checked in 5–1,000 characters.")
+    last = delivery.reconciliation
+    return GmailDeliveryResolution.objects.create(
+        delivery=delivery,
+        sequence=last.sequence + 1 if last else 1,
+        actor=user,
+        outcome=outcome,
+        notes=notes,
+    )

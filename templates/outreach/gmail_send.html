@@ -1,18 +1,33 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Send email | {{ candidate.full_name }}{% endblock %}
 {% block content %}
 <section class="page-heading action-heading"><div><p class="eyebrow">{{ draft.shortlist_entry.match_run.requirements.vacancy.title }} · Gmail</p><h1>Send email to {{ candidate.full_name }}</h1><p>Review this exact saved draft before sending. Internal decision notes are not included.</p></div><a class="secondary-button" href="{% url 'outreach:outreach-draft-detail' organization.slug draft.pk %}">Back to draft</a></section>
 <section class="report-section" id="send-email">
-{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
-{% if delivery %}<h2>{{ delivery.get_status_display }}</h2><p>From {{ delivery.sender }} to {{ delivery.recipient }} · draft v{{ delivery.draft.version }} · {{ delivery.actor.get_username|default:"Former user" }} · {{ delivery.created_at|date:"Y-m-d H:i" }}</p><p>{% if delivery.status == "accepted" %}Gmail accepted this email. Inbox delivery and reading are not confirmed.{% elif delivery.status == "failed" %}No message acceptance was recorded. {{ delivery.failure_code }}. Ask an administrator to check the account if needed.{% else %}Do not resend. Check the sender's Gmail Sent folder. This attempt remains blocked to prevent duplicate messages.{% endif %}</p><p>This decision already has a send attempt. Editing a draft or reconnecting Gmail does not allow a duplicate send.</p>
-{% else %}
+{% if error and not resolution_error or error and not can_reconcile %}<p class="form-error" role="alert" data-page-focus tabindex="-1">{{ error }}</p>{% endif %}
+{% if delivery %}
+<h2>{{ delivery.status_label }}</h2>
+<p>Attempt {{ delivery.attempt }} · {{ delivery.sender }} → {{ delivery.recipient }} · draft v{{ delivery.draft.version }} · {{ delivery.actor.get_username|default:"Former user" }} · {{ delivery.created_at|date:"Y-m-d H:i" }}</p>
+{% if delivery.reconciliation.outcome == "sent" %}<p>A recruiter found the matching message in Gmail Sent. This is a recorded manual check; it does not claim inbox delivery.</p>
+{% elif delivery.status == "accepted" %}<p>Gmail accepted this email. Inbox delivery and reading are not confirmed.</p>
+{% elif delivery.status == "failed" %}<p>{{ delivery.failure_message }}</p>{% if delivery.retry_after %}<p>Retry available no earlier than {{ delivery.retry_after|date:"Y-m-d H:i:s" }}. Reload this page after that time.</p>{% endif %}
+{% else %}<p>Check the sender's Gmail Sent folder. Not finding a message does not prove it was never sent, so resend remains blocked.</p>{% endif %}
+{% if ready %}<p>A retry is available because the previous attempt is confirmed not accepted. Check the current sender, recipient and message below before explicitly sending again.</p>{% elif delivery.status == "sending" and not can_reconcile and delivery.reconciliation.outcome != "sent" %}<p>This attempt is still processing or its result is pending. Reload to check its status. If unresolved after ten minutes, you can record a Gmail check here.</p>{% endif %}
+{% endif %}
 {% if not eligibility.can_proceed %}<p role="alert">{{ eligibility.reason }}</p>{% endif %}
 {% if not account %}<p>No usable Gmail sender. <a href="{% url 'outreach:email-accounts' organization.slug %}">Check email accounts</a>.</p>{% endif %}
-{% endif %}
-<p><strong>From:</strong> {% if delivery %}{{ delivery.sender }}{% else %}{{ account.email|default:"No connected account" }}{% endif %}<br><strong>To:</strong> {% if delivery %}{{ delivery.recipient }}{% else %}{{ candidate.email }}{% endif %}</p>
-<h2>{{ display_draft.subject }}</h2><p class="outreach-body">{{ display_draft.body }}</p>
 {% if not gmail_configured %}<p>Gmail sending is disabled or not configured. Contact the application administrator.</p>{% endif %}
 {% if ready and external_handoff %}<p role="note">This draft was previously opened, copied or exported. Check whether it was already sent before using Gmail.</p>{% endif %}
-{% if ready %}<form method="post">{% csrf_token %}<input type="hidden" name="confirmation" value="{{ confirmation }}"><p>This action approves draft v{{ draft.version }} and sends it through {{ account.email }} to {{ candidate.email }}.</p><button class="primary-button" type="submit" name="action" value="send">Approve and send email</button></form>{% endif %}
+<p><strong>From:</strong> {% if ready or not delivery %}{{ account.email|default:"No connected account" }}{% else %}{{ delivery.sender }}{% endif %}<br><strong>To:</strong> {% if ready or not delivery %}{{ candidate.email }}{% else %}{{ delivery.recipient }}{% endif %}</p>
+<h2>{{ display_draft.subject }}</h2><p class="outreach-body">{{ display_draft.body }}</p>
+{% if ready %}<form method="post">{% csrf_token %}<input type="hidden" name="confirmation" value="{{ confirmation }}"><p>This action approves draft v{{ draft.version }} and sends it through {{ account.email }} to {{ candidate.email }}.</p><button class="primary-button" type="submit" name="action" value="send">{% if is_retry %}Approve and retry email{% else %}Approve and send email{% endif %}</button></form>{% endif %}
+{% if can_reconcile %}
+<section class="outreach-safety-details" aria-labelledby="gmail-check-title"><h2 id="gmail-check-title">Record what you found in Gmail</h2><p>Use the sender and recipient above to check Gmail Sent. Only record a match when the recipient and message agree. This records your check; it does not send or authorize a retry.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="resolution_confirmation" value="{{ resolution_confirmation }}">{% if error and resolution_error %}<p class="form-error" role="alert" data-page-focus tabindex="-1">{{ error }}</p>{% endif %}<div class="field"><label for="resolution-notes">What did you check?</label><textarea name="resolution_notes" id="resolution-notes" minlength="5" maxlength="1000" required rows="3">{{ resolution_notes }}</textarea><small>For example, the message's time and subject in Gmail Sent. This note remains internal.</small></div><div class="button-row"><button class="secondary-button" name="action" value="resolve_sent">Found matching message in Sent</button><button class="secondary-button" name="action" value="resolve_not_found">Checked — still unconfirmed</button></div></form>
 </section>
+{% endif %}
+</section>
+{% if delivery_history %}<details class="review-secondary-detail"><summary>Email attempt history · {{ delivery_history|length }}</summary>{% for attempt in delivery_history %}<section class="report-section"><h3>Attempt {{ attempt.attempt }} · {{ attempt.status_label }}</h3><p>{{ attempt.sender }} → {{ attempt.recipient }} · {{ attempt.actor.get_username|default:"Former user" }} · {{ attempt.created_at|date:"Y-m-d H:i" }} · draft v{{ attempt.draft.version }}</p><p>Original result: {{ attempt.get_status_display }}</p><details><summary>Saved message</summary><h4>{{ attempt.draft.subject }}</h4><p class="outreach-body">{{ attempt.draft.body }}</p></details><ul>{% for resolution in attempt.resolutions.all %}<li>{{ resolution.get_outcome_display }} · {{ resolution.actor.get_username|default:"Former user" }} · {{ resolution.created_at|date:"Y-m-d H:i" }}<p>{{ resolution.notes }}</p></li>{% endfor %}</ul></section>{% endfor %}</details>{% endif %}
 {% endblock %}
+
+{% block scripts %}{% if error %}<script src="{% static 'js/confirmation-focus.js' %}" defer></script>{% endif %}{% endblock %}

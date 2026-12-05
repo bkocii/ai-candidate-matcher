@@ -61,7 +61,7 @@ separate future work.
 
 ### Email follow-up after MT-074 acceptance
 
-Bulk exact-draft sends, safe retry for confirmed pre-send/provider rejection,
-manual reconciliation of ambiguous or interrupted attempts, per-recruiter sender
-grants/personal accounts, and additional providers remain separate follow-up
-work. Do not bypass a unique decision claim by making a replacement decision.
+MT-075 implements explicit safe retry for recognized nonacceptance and manual
+Gmail check history. Bulk exact-draft sends, per-recruiter sender grants/personal
+accounts, additional providers, and any further investigation of unresolved
+network outcomes remain separate follow-up work. Do not bypass a unique decision claim by making a replacement decision.

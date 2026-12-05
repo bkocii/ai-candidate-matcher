@@ -381,3 +381,37 @@ migration drift, Ruff and dependency compatibility checks.
 Persistent browser/OAuth/recipient retest
 pending on the user's private local installation. No live candidate email was
 sent during implementation.
+
+
+## MT-075 — Safe Gmail retry and outcome checks (2026-12-04)
+
+User requested the next email reliability step before bulk sending. Extends
+GmailDelivery from a unique decision record to numbered per-decision attempts,
+with unique `(decision, attempt)` and organization-lock serialization. Existing
+records migrate in place as attempt 1. Signed send confirmations bind the previous
+attempt, so repeat/concurrent submissions cannot create a hidden retry. Current
+saved draft, recipient, sender generation, decision/eligibility/contact and
+membership checks remain mandatory. Only recognized definite nonacceptance
+codes permit a fresh explicit **Approve and retry email**; accepted, processing,
+unknown and old ambiguous generic rejection outcomes stay blocked. New 429
+failures enforce at least a one-minute wait, with longer quota delays possible.
+No automatic network/HTTP retry or replay is added.
+
+Adds immutable GmailDeliveryResolution observations, signed user/tenant/attempt/
+revision-bound confirmations and internal evidence notes. Recruiters can record
+**Found matching message in Sent** or **Checked — still unconfirmed** for unknown
+outcomes; processing claims expose checks only after ten minutes. A not-found
+observation never permits resend. A later found observation can be appended.
+Original provider outcomes and draft snapshots stay immutable. Effective status
+appears in vacancy emails and the send page; collapsed history preserves all
+attempts, messages and checks. Inline errors receive focus. No new Google scope,
+credential, encryption key, worker, inbox API or automatic sending is introduced.
+
+Migration `outreach.0005` is required. MT-074 persistent connection was confirmed
+working by the user; individual candidate-message receipt was not separately
+confirmed. Existing Gmail/mail-preparation regressions plus new recovery and
+migration-preservation focused tests pass (`55 passed`). Full
+`uv run python scripts/check.py` passed: 806 tests (19 new recovery cases),
+Django/system/deployment/static, migration drift, Ruff and dependency checks.
+Installed-patch browser acceptance remains pending. See `docs/gmail_setup.md`.
+Bulk sending remains the next separate email milestone.
